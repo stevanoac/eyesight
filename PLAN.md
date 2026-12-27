@@ -113,7 +113,7 @@ The new call streams the upload the way `/api/upload` does. It stores the file u
 
 ## Look
 
-A look of its own, built around the logo in `design/logo.svg`. Plain words, sentence case, no text under 13 px, no gradients, glows, badges or cards. The picture fills the window. Controls fade when the mouse rests, but stay reachable by keyboard. Respect reduced motion.
+A look of its own, built around the [logo and its colors](design/kit/README.md). Plain words, sentence case, no text under 13 px, no gradients, glows, badges or cards. The picture fills the window. Controls fade when the mouse rests, but stay reachable by keyboard. Respect reduced motion.
 
 ## Before it goes public
 
