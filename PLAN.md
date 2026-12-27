@@ -1,6 +1,6 @@
 # Plan
 
-Eyelight opens an image or a video at once, lets you zoom into either one the same way, and gets out of the way. Editing comes later and stays small.
+Eyesight opens an image or a video at once, lets you zoom into either one the same way, and gets out of the way. Editing comes later and stays small.
 
 Do one step at a time. Each step ends with something that works.
 
@@ -15,7 +15,7 @@ Do one step at a time. Each step ends with something that works.
 | Sending to Swipe | `ureq` | Small, and streams large files from disk. |
 | Exporting video | `ffmpeg.exe`, run as its own program | A crash or a slow export can't take the viewer down. |
 
-A web view (Tauri, as in Clipline) was the other option. I expect it to open more slowly, and its own player lacks many formats, so mpv would have to be placed behind it anyway.
+A web view (Tauri) was the other option. I expect it to open more slowly, and its own player lacks many formats, so mpv would have to be placed behind it anyway.
 
 Videos zoom with mpv's own `video-zoom` and `video-pan`, so they stay sharp. Images zoom in our own view. Both use the same mouse and keys.
 
@@ -47,7 +47,7 @@ Known traps: photos that are stored sideways (EXIF), images larger than the grap
 
 ### 2. Everyday use
 
-- An installer, and Eyelight in the "Open with" list. Windows only lets the user choose the default app, so the installer can't do it.
+- An installer, and Eyesight in the "Open with" list. Windows only lets the user choose the default app, so the installer can't do it.
 - Opening a second file reuses the open window
 - Remembers window size and volume
 
@@ -67,15 +67,15 @@ Removing an object from a photo and filling the gap is a different, much larger 
 
 Trim and crop, one clip at a time. A trim can be instant but land slightly off, or exact but re-encoded, so the app offers both. A crop always re-encodes.
 
-No timeline. That is what Clipline is for.
+No timeline. This stays a viewer with quick fixes, not a full video editor.
 
 ## Send to Swipe
 
-Swipe is a self-hosted library with folders, tags and names, and no login. Eyelight talks to its existing HTTP API. The button only shows once a Swipe address is filled in under settings.
+Swipe is a self-hosted library with folders, tags and names, and no login. Eyesight talks to its existing HTTP API. The button only shows once a Swipe address is filled in under settings.
 
 ### What the user sees
 
-1. Press "Send to Swipe". Eyelight fetches the library and checks for the file.
+1. Press "Send to Swipe". Eyesight fetches the library and checks for the file.
 2. **Not there yet:** a panel with name, folder (with "New folder") and tags. The name starts as the file name, and the folder as the last one used. Then Save.
 3. **Already there:** the panel shows the saved item, with its name and folder, and asks: "Replace" or "Save a copy".
 4. A progress bar for large files, with Cancel.
@@ -85,7 +85,7 @@ Swipe is a self-hosted library with folders, tags and names, and no login. Eyeli
 | Case | How it is found | What Replace does |
 |---|---|---|
 | The very same file | Same size in the library, then the bytes are compared | Keeps the file, updates name, folder and tags |
-| A file sent earlier and edited since | Eyelight remembers which Swipe item each file became | Puts the new file in the old item's place |
+| A file sent earlier and edited since | Eyesight remembers which Swipe item each file became | Puts the new file in the old item's place |
 
 A matching name alone does not count. Names like "image" or "screenshot" would match unrelated items. A resized or re-compressed copy is not recognised either.
 
@@ -113,10 +113,10 @@ The new call streams the upload the way `/api/upload` does. It stores the file u
 
 ## Look
 
-Same family as the other apps: plain words, sentence case, no text under 13 px, no gradients, glows, badges or cards. The picture fills the window. Controls fade when the mouse rests, but stay reachable by keyboard. Respect reduced motion.
+A look of its own, built around the logo in `design/logo.svg`. Plain words, sentence case, no text under 13 px, no gradients, glows, badges or cards. The picture fills the window. Controls fade when the mouse rests, but stay reachable by keyboard. Respect reduced motion.
 
 ## Before it goes public
 
 - Choose a license. mpv is GPL by default. LGPL builds exist, but the FFmpeg inside also counts. Check the exact files that ship.
-- Search the name "Eyelight" for trademarks. So far only GitHub, crates.io and winget were checked.
+- Search the name "Eyesight" and the logo for trademarks. Subaru uses "EyeSight" for its driver-assist cameras.
 - Read through the whole git history for private details.
