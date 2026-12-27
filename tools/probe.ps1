@@ -14,6 +14,9 @@ $env:EYESIGHT_HWDEC = $Hwdec
 Add-Type -AssemblyName System.Windows.Forms
 $screen = [Windows.Forms.Screen]::AllScreens | Sort-Object Primary | Select-Object -First 1
 $env:EYESIGHT_POSITION = "$($screen.Bounds.X + 100),$($screen.Bounds.Y + 100)"
+# Settings of its own, so it opens a window of its own and leaves the user's settings alone.
+$settings = $env:APPDATA
+$env:APPDATA = Join-Path $Out 'settings'
 foreach ($file in $Files) {
     $env:EYESIGHT_PROBE = Join-Path $Out "$(Split-Path $file -Leaf).$Hwdec"
     Remove-Item "$env:EYESIGHT_PROBE.*" -ErrorAction SilentlyContinue
@@ -31,4 +34,5 @@ foreach ($file in $Files) {
     } else { $result['failed'] = 'no picture within 15 seconds' }
     [pscustomobject]$result
 }
+$env:APPDATA = $settings
 Remove-Item env:EYESIGHT_PROBE, env:EYESIGHT_HWDEC, env:EYESIGHT_POSITION

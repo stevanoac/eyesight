@@ -167,6 +167,17 @@ mod tests {
     }
 
     #[test]
+    fn installer_registers_every_type() {
+        let installer = include_str!("../installer/eyesight.iss");
+        for extension in PHOTOS.iter().chain(OTHERS) {
+            assert!(
+                installer.contains(&format!("\"{extension}\"")),
+                "{extension}"
+            );
+        }
+    }
+
+    #[test]
     fn knows_types_in_any_case() {
         assert!(is_photo(Path::new("A.JPG")));
         assert!(!is_photo(Path::new("a.mp4")));

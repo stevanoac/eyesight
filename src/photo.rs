@@ -7,9 +7,10 @@ use eframe::egui::{
     TextureOptions, Vec2, epaint::Vertex, pos2, vec2,
 };
 use image::{
-    DynamicImage, ImageDecoder, ImageError, ImageReader,
+    DynamicImage, ImageDecoder, ImageError, ImageReader, RgbImage, RgbaImage,
     error::{LimitError, LimitErrorKind},
 };
+use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
 /// Every graphics card from the last ten years takes textures of 8192 pixels. Larger photos are split.
 const TILE: usize = 8190;
@@ -46,9 +47,46 @@ pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
         return Err(ImageError::Limits(LimitError::from_kind(kind)));
     }
     let orientation = decoder.orientation()?;
+    let profile = decoder.icc_profile().ok().flatten();
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
+    if let Some(profile) = profile {
+        image = to_screen_colors(image, &profile);
+    }
     Ok(split(image, TILE))
+}
+
+/// Many phones save more colors than a normal screen has. Shown as they are, those photos look dull.
+/// shortcut: assumes an sRGB screen, use the profile of the monitor when someone has a wide one.
+fn to_screen_colors(image: DynamicImage, profile: &[u8]) -> DynamicImage {
+    let Ok(from) = ColorProfile::new_from_slice(profile) else {
+        return image;
+    };
+    if from.color_space != DataColorSpace::Rgb || !image.color().has_color() {
+        return image;
+    }
+    let screen = ColorProfile::new_srgb();
+    let convert = |layout, source: &[u8]| {
+        let mut converted = vec![0; source.len()];
+        from.create_transform_8bit(layout, &screen, layout, TransformOptions::default())
+            .and_then(|transform| transform.transform(source, &mut converted))
+            .ok()?;
+        Some(converted)
+    };
+    let (width, height) = (image.width(), image.height());
+    if image.color().has_alpha() {
+        let image = image.into_rgba8();
+        convert(Layout::Rgba, &image)
+            .and_then(|pixels| RgbaImage::from_raw(width, height, pixels))
+            .unwrap_or(image)
+            .into()
+    } else {
+        let image = image.into_rgb8();
+        convert(Layout::Rgb, &image)
+            .and_then(|pixels| RgbImage::from_raw(width, height, pixels))
+            .unwrap_or(image)
+            .into()
+    }
 }
 
 /// Start, end, and the same with a spare pixel on each inner side.
@@ -167,6 +205,20 @@ impl Photo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_colors_are_converted() {
+        let profile = ColorProfile::new_display_p3().encode().unwrap();
+        let image = RgbImage::from_raw(2, 1, vec![200, 100, 50, 128, 128, 128]).unwrap();
+        let shown = to_screen_colors(image.clone().into(), &profile).into_rgb8();
+        // A colored pixel gets stronger, gray stays gray.
+        assert!(shown[(0, 0)][0] > 205 && shown[(0, 0)][2] < 45, "{shown:?}");
+        assert!(shown[(1, 0)].0.iter().all(|part| part.abs_diff(128) <= 1));
+        assert_eq!(
+            to_screen_colors(image.clone().into(), b"junk").into_rgb8(),
+            image
+        );
+    }
 
     #[test]
     fn split_tiles_cover_the_photo_once() {

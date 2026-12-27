@@ -17,4 +17,13 @@ fn main() {
     // Windows looks for the DLL beside the program: target/<profile>/build/<package>/out
     let beside = Path::new(&out).ancestors().nth(3).unwrap();
     fs::copy(&dll, beside.join("libmpv-2.dll")).unwrap();
+
+    let icon = "design/kit/eyesight.ico";
+    println!("cargo:rerun-if-changed={icon}");
+    let mut resource = winresource::WindowsResource::new();
+    resource.set_icon(icon);
+    // Windows shows this name under "Open with".
+    resource.set("FileDescription", "Eyesight");
+    resource.set("ProductName", "Eyesight");
+    resource.compile().unwrap();
 }

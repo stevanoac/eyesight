@@ -2,9 +2,11 @@
 
 mod controls;
 mod files;
+mod handoff;
 mod photo;
 mod player;
 mod probe;
+mod settings;
 mod view;
 
 use std::{
@@ -18,7 +20,7 @@ use std::{
 };
 
 use eframe::{
-    egui::{self, Color32, CursorIcon, Event, Key, Sense, Vec2, ViewportCommand},
+    egui::{self, Color32, CursorIcon, Event, Key, MouseWheelUnit, Sense, Vec2, ViewportCommand},
     egui_glow,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -26,6 +28,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use photo::{Decoded, Photo};
 use player::{GetProc, Player, State};
 use probe::Probe;
+use settings::Settings;
 use view::View;
 
 /// How long the last picture stays while the next one is still loading.
@@ -49,15 +52,19 @@ struct Post {
 }
 
 impl Post {
+    fn send(&self, mail: Mail) {
+        let _ = self.sender.send(mail);
+        if let Some(ctx) = self.ctx.get() {
+            ctx.request_repaint();
+        }
+    }
+
     /// Runs `work` on a thread of its own and sends what it returns.
     fn work(&self, work: impl FnOnce() -> Option<Mail> + Send + 'static) {
         let post = self.clone();
         thread::spawn(move || {
             if let Some(mail) = work() {
-                let _ = post.sender.send(mail);
-                if let Some(ctx) = post.ctx.get() {
-                    ctx.request_repaint();
-                }
+                post.send(mail);
             }
         });
     }
@@ -106,6 +113,7 @@ struct Eyesight {
     looping: bool,
     notice: Option<(String, Instant)>,
     controls: controls::Controls,
+    settings: Settings,
 }
 
 impl Eyesight {
@@ -113,6 +121,7 @@ impl Eyesight {
         cc: &eframe::CreationContext<'_>,
         (post, inbox): (Post, Receiver<Mail>),
         first: Option<PathBuf>,
+        settings: Settings,
     ) -> Self {
         let _ = post.ctx.set(cc.egui_ctx.clone());
         controls::set_look(&cc.egui_ctx);
@@ -120,6 +129,7 @@ impl Eyesight {
             Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
             _ => 0,
         };
+        handoff::set_window(window);
         let mut app = Self {
             post,
             inbox,
@@ -139,6 +149,7 @@ impl Eyesight {
             looping: false,
             notice: None,
             controls: controls::Controls::default(),
+            settings,
         };
         if let Some(path) = first {
             app.post.list(&path);
@@ -179,7 +190,7 @@ impl Eyesight {
         if self.player.is_none()
             && let Some(get_proc) = self.get_proc.clone()
         {
-            self.player = Player::new(ctx, get_proc, self.probe.clone())
+            self.player = Player::new(ctx, get_proc, self.settings.volume, self.probe.clone())
                 .inspect_err(|error| eprintln!("Could not start mpv: {error}"))
                 .ok();
         }
@@ -313,6 +324,7 @@ impl Eyesight {
 
     fn set_volume(&mut self, volume: f64) {
         let volume = volume.clamp(0.0, 100.0);
+        self.settings.volume = volume;
         if let Some(player) = &self.player {
             player.set("volume", volume);
             player.set("mute", "no");
@@ -377,9 +389,9 @@ impl Eyesight {
                     }
                 }
                 Key::ArrowUp | Key::ArrowDown => {
-                    if let Some(state) = video {
+                    if video.is_some() {
                         let step = if key == Key::ArrowUp { 5.0 } else { -5.0 };
-                        self.set_volume(state.volume + step);
+                        self.set_volume(self.settings.volume + step);
                     }
                 }
                 Key::Plus | Key::Equals => {
@@ -431,7 +443,7 @@ impl Eyesight {
         }
     }
 
-    fn mouse(&mut self, ui: &egui::Ui, whole: f32) {
+    fn mouse(&mut self, ui: &egui::Ui, video: bool, whole: f32) {
         let ctx = ui.ctx();
         let window = ctx.content_rect();
         let response = ui.interact(
@@ -449,15 +461,37 @@ impl Eyesight {
         if !self.view.is_whole() && response.dragged() {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
         }
-        let factor = ctx.input(|input| {
-            // One notch of a normal mouse wheel is about 1.2 times.
-            input.zoom_delta() * (input.smooth_scroll_delta().y * 0.004).exp()
+        // One notch of a normal mouse wheel zooms about 1.2 times, or changes the volume by 5.
+        let (factor, notches) = ctx.input(|input| {
+            if video {
+                (input.zoom_delta(), wheel_notches(&input.events))
+            } else {
+                let scrolled = (input.smooth_scroll_delta().y * 0.004).exp();
+                (input.zoom_delta() * scrolled, 0.0)
+            }
         });
+        if notches != 0.0 {
+            self.set_volume(self.settings.volume + f64::from(notches) * 5.0);
+        }
         if factor != 1.0 && response.contains_pointer() {
             let pointer = ctx.pointer_hover_pos().unwrap_or(window.center());
             let at = (pointer - window.center()) * points;
             self.view.zoom_to(self.view.zoom(whole) * factor, at, whole);
         }
+    }
+
+    fn remember_window(&mut self, ctx: &egui::Context) {
+        ctx.input(|input| {
+            let window = input.viewport();
+            let is = |flag: Option<bool>| flag.unwrap_or(false);
+            if is(window.fullscreen) || is(window.minimized) {
+                return;
+            }
+            self.settings.maximized = is(window.maximized);
+            if let (false, Some(inside)) = (self.settings.maximized, window.inner_rect) {
+                self.settings.size = inside.size().into();
+            }
+        });
     }
 
     /// Tells mpv about zoom, position and turning.
@@ -531,6 +565,26 @@ impl Eyesight {
     }
 }
 
+/// Up is positive. Leaves out Ctrl, which zooms.
+fn wheel_notches(events: &[Event]) -> f32 {
+    events
+        .iter()
+        .map(|event| match event {
+            Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+                ..
+            } if !modifiers.command => match unit {
+                MouseWheelUnit::Point => delta.y / 50.0,
+                MouseWheelUnit::Line => delta.y,
+                MouseWheelUnit::Page => delta.y * 3.0,
+            },
+            _ => 0.0,
+        })
+        .sum()
+}
+
 fn turned(size: Vec2, turns: u8) -> Vec2 {
     if turns % 2 == 1 { size.yx() } else { size }
 }
@@ -566,7 +620,8 @@ impl eframe::App for Eyesight {
             .is_some_and(|state| !state.still && !self.is_gif());
         let whole = size.map_or(1.0, |size| view::whole(size, window, enlarge));
         self.keys(&ctx, playing.as_ref(), whole);
-        self.mouse(ui, whole);
+        // A GIF counts as a picture here, like in the other controls.
+        self.mouse(ui, enlarge, whole);
         if let Some(size) = size {
             self.view.settle(size, window, whole);
             if playing.is_some() && self.loading.is_none() {
@@ -577,6 +632,7 @@ impl eframe::App for Eyesight {
         self.picture(ui);
         self.show_controls(ui, playing.as_ref(), size.map(|_| whole));
 
+        self.remember_window(&ctx);
         if self.loading.is_some() {
             ctx.request_repaint_after(PATIENCE);
         }
@@ -595,6 +651,8 @@ impl eframe::App for Eyesight {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        handoff::close();
+        self.settings.save();
         if let Some(player) = &self.player {
             player.renderer.lock().unwrap().take();
         }
@@ -610,13 +668,18 @@ fn main() -> eframe::Result {
     let first = std::env::args_os()
         .nth(1)
         .and_then(|path| std::path::absolute(path).ok());
+    if handoff::hand_over(first.as_deref(), &post) {
+        return Ok(());
+    }
     // Making the window takes a while, so a photo gets a head start. It is opening number 1.
     if let Some(path) = first.clone().filter(|path| files::is_photo(path)) {
         post.decode(1, path);
     }
 
+    let settings = Settings::load();
     let mut window = egui::ViewportBuilder::default()
-        .with_inner_size([1280.0, 720.0])
+        .with_inner_size(settings.size)
+        .with_maximized(settings.maximized)
         .with_min_inner_size([640.0, 360.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../design/kit/png/app-icon-64.png"))
@@ -630,6 +693,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Eyesight",
         options,
-        Box::new(|cc| Ok(Box::new(Eyesight::new(cc, (post, inbox), first)))),
+        Box::new(|cc| Ok(Box::new(Eyesight::new(cc, (post, inbox), first, settings)))),
     )
 }

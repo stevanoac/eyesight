@@ -298,10 +298,12 @@ impl Eyesight {
         {
             player.command(&["cycle", "mute"]);
         }
-        let mut volume = state.volume;
+        let mut volume = self.settings.volume;
         ui.spacing_mut().slider_width = 90.0;
         let slider = Slider::new(&mut volume, 0.0..=100.0).show_value(false);
-        let response = ui.add(slider).on_hover_text("Volume (Up and Down)");
+        let response = ui
+            .add(slider)
+            .on_hover_text("Volume (scroll, or Up and Down)");
         response.widget_info(|| WidgetInfo::slider(true, volume, "Volume"));
         if response.changed() {
             self.set_volume(volume.round());

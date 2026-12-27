@@ -63,7 +63,6 @@ pub struct State {
     pub ended: bool,
     pub time: f64,
     pub duration: f64,
-    pub volume: f64,
     pub muted: bool,
     pub speed: f64,
     pub tracks: Vec<Track>,
@@ -88,6 +87,7 @@ impl Player {
     pub fn new(
         ctx: &Context,
         get_proc: GetProc,
+        volume: f64,
         probe: Arc<Probe>,
     ) -> Result<Self, Box<dyn Error>> {
         // Lives as long as the program, so the renderer and the thread can borrow it.
@@ -95,6 +95,7 @@ impl Player {
             init.set_option("vo", "libmpv")?;
             init.set_option("hwdec", probe::hwdec().as_str())?;
             init.set_option("keep-open", "yes")?;
+            init.set_option("volume", volume)?;
             init.set_option("image-display-duration", "inf")?;
             init.set_option(
                 "reset-on-next-file",
@@ -244,7 +245,6 @@ fn read(mpv: &Mpv, wanted: Option<&(String, Instant)>, before: &State) -> State 
     state.paused = get(mpv, "pause").unwrap_or(false);
     state.ended = get(mpv, "eof-reached").unwrap_or(false);
     state.duration = get(mpv, "duration").unwrap_or(0.0);
-    state.volume = get(mpv, "volume").unwrap_or(100.0);
     state.muted = get(mpv, "mute").unwrap_or(false);
     state.speed = get(mpv, "speed").unwrap_or(1.0);
     state.chosen = ["track-list/count", "aid", "sid"].map(|name| get(mpv, name));

@@ -66,7 +66,7 @@ Known traps: photos that are stored sideways (EXIF), images larger than the grap
 - mpv only starts for files that need it. A photo the `image` crate can't read is tried with mpv too, so a wrong extension is no problem.
 - Zooming a photo and a video of the same picture gives the same result to within a pixel.
 - On a 60 Hz monitor, the 600 fps clip shows about 40 different frames a second, not 60. Step 0 did the same there. Redrawing on every refresh did not help.
-- Photos ignore their built-in color profile, so photos in Display P3 (many phones) look slightly dull.
+- Photos ignored their built-in color profile, so photos in Display P3 (many phones) looked slightly dull. Fixed in step 2.
 - Animated WebP and PNG show only their first picture.
 - Not tested: dropping a file on the window, the mouse wheel by hand, sound by ear, and real HDR footage.
 
@@ -77,6 +77,15 @@ Known traps: photos that are stored sideways (EXIF), images larger than the grap
 - Remembers window size and volume
 
 After this step it can replace VLC and Photos day to day.
+
+**Result, 27 December 2026: everything above is built.** Checked from a script, with generated files.
+
+- Scrolling in a video changes the volume by 5% a notch, and Ctrl+scroll zooms. In a photo or GIF, scrolling still zooms.
+- A second start passes its file to the open window, also when that is minimized. Four starts at once end up as one window.
+- Photos are converted from their own color profile to sRGB. On a wide-color monitor that gives up some color. A 12 MP photo with a profile still appears within 0.3 s.
+- The installer is 35 MB and needs no administrator rights. Installing, "Open with", starting and uninstalling were tried on one computer. Uninstalling also removes the settings.
+- It is not signed, so Windows may warn about an unknown publisher if it was downloaded.
+- Not tested: a computer without the build tools, a real Display P3 photo from a phone, and updating while Eyesight is open.
 
 ### 3. Send to Swipe
 
