@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::{Eyesight, SPEEDS, Shown, player::State};
 
 pub const SPRUCE: Color32 = Color32::from_rgb(0x0F, 0x4A, 0x3C);
-const LIGHT_SUN: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x50);
+pub const LIGHT_SUN: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x50);
 const REST: f32 = 2.0;
 
 /// Glyphs in Segoe MDL2 Assets, the icon font that comes with Windows.
@@ -31,6 +31,8 @@ mod icon {
     pub const DELETE: &str = "\u{E74D}";
     pub const FULL: &str = "\u{E740}";
     pub const WINDOW: &str = "\u{E73F}";
+    pub const SEND: &str = "\u{E724}";
+    pub const SETTINGS: &str = "\u{E713}";
 }
 
 #[derive(Default)]
@@ -365,6 +367,9 @@ impl Eyesight {
         if icon_button(ui, glyph, tip, false) {
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full));
         }
+        if icon_button(ui, icon::SETTINGS, "Swipe address", false) {
+            self.open_address();
+        }
         if icon_button(ui, icon::DELETE, "Delete (Del)", false) {
             self.delete(&ctx);
         }
@@ -372,6 +377,11 @@ impl Eyesight {
             self.pick();
         }
         let Some(whole) = whole else { return };
+        if !self.settings.swipe.is_empty()
+            && icon_button(ui, icon::SEND, "Send to Swipe (S)", false)
+        {
+            self.open_send();
+        }
         if icon_button(ui, icon::TURN, "Turn (R)", false) {
             self.view.turn();
         }

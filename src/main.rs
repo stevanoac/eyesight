@@ -3,10 +3,12 @@
 mod controls;
 mod files;
 mod handoff;
+mod panel;
 mod photo;
 mod player;
 mod probe;
 mod settings;
+mod swipe;
 mod view;
 
 use std::{
@@ -25,10 +27,12 @@ use eframe::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use panel::Panel;
 use photo::{Decoded, Photo};
 use player::{GetProc, Player, State};
 use probe::Probe;
 use settings::Settings;
+use swipe::{Check, How, Progress, Sent};
 use view::View;
 
 /// How long the last picture stays while the next one is still loading.
@@ -42,6 +46,8 @@ enum Mail {
     Files(Vec<PathBuf>),
     Open(PathBuf),
     Notice(String),
+    Checked(Arc<Progress>, Result<Check, String>),
+    Sent(Arc<Progress>, How, Sent),
 }
 
 #[derive(Clone)]
@@ -113,6 +119,7 @@ struct Eyesight {
     looping: bool,
     notice: Option<(String, Instant)>,
     controls: controls::Controls,
+    panel: Option<Panel>,
     settings: Settings,
 }
 
@@ -149,6 +156,7 @@ impl Eyesight {
             looping: false,
             notice: None,
             controls: controls::Controls::default(),
+            panel: None,
             settings,
         };
         if let Some(path) = first {
@@ -173,6 +181,8 @@ impl Eyesight {
     /// Everything about opening a file except decoding a photo.
     fn begin(&mut self, ctx: &egui::Context, path: PathBuf) {
         self.number += 1;
+        // It is about the last file.
+        self.close_panel();
         self.loading = Some(Instant::now());
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         ctx.send_viewport_cmd(ViewportCommand::Title(format!("{name} - Eyesight")));
@@ -291,6 +301,8 @@ impl Eyesight {
                 }
                 Mail::Open(path) => self.visit(ctx, path),
                 Mail::Notice(text) => self.notify(text),
+                Mail::Checked(progress, check) => self.checked(&progress, check),
+                Mail::Sent(progress, how, sent) => self.sent(&progress, how, sent),
             }
         }
     }
@@ -341,6 +353,13 @@ impl Eyesight {
     }
 
     fn keys(&mut self, ctx: &egui::Context, playing: Option<&State>, whole: f32) {
+        if self.panel.is_some() && !self.is_sending() {
+            // Everything else is typed into the panel. Escape closes an open menu first.
+            if ctx.input(|input| input.key_pressed(Key::Escape)) && !ctx.any_popup_open() {
+                self.close_panel();
+            }
+            return;
+        }
         let events = ctx.input(|input| input.events.clone());
         let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
         // Then the arrows and the space bar belong to the control that Tab went to.
@@ -433,6 +452,7 @@ impl Eyesight {
                 Key::R => self.view.turn(),
                 Key::M if video.is_some() => command(&["cycle", "mute"]),
                 Key::L if video.is_some() => self.toggle_loop(),
+                Key::S => self.open_send(),
                 Key::Delete => self.delete(ctx),
                 Key::F => ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full)),
                 Key::Escape if full && !focused => {
@@ -470,7 +490,8 @@ impl Eyesight {
                 (input.zoom_delta() * scrolled, 0.0)
             }
         });
-        if notches != 0.0 {
+        // Scrolling the panel is not about the volume.
+        if notches != 0.0 && (self.panel.is_none() || response.contains_pointer()) {
             self.set_volume(self.settings.volume + f64::from(notches) * 5.0);
         }
         if factor != 1.0 && response.contains_pointer() {
@@ -631,6 +652,8 @@ impl eframe::App for Eyesight {
 
         self.picture(ui);
         self.show_controls(ui, playing.as_ref(), size.map(|_| whole));
+
+        self.show_panel(&ctx);
 
         self.remember_window(&ctx);
         if self.loading.is_some() {

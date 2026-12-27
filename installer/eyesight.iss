@@ -73,5 +73,6 @@ Filename: "{app}\eyesight.exe"; Description: "Open Eyesight"; Flags: nowait post
 
 [UninstallDelete]
 Type: files; Name: "{userappdata}\Eyesight\settings.txt"
+Type: files; Name: "{userappdata}\Eyesight\sent.txt"
 Type: files; Name: "{userappdata}\Eyesight\lock"
 Type: dirifempty; Name: "{userappdata}\Eyesight"

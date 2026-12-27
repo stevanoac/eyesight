@@ -26,7 +26,13 @@ powershell -ExecutionPolicy Bypass -File tools\make-installer.ps1
 
 It installs for the current user and adds Eyesight to "Open with". To make it the default, pick it in Windows Settings under Apps, Default apps.
 
-Eyesight keeps its window size and volume in `%APPDATA%\Eyesight`.
+Eyesight keeps its settings, and a list of the files sent to Swipe, in `%APPDATA%\Eyesight`.
+
+## Send to Swipe
+
+Swipe is a self-hosted library for images and videos. Open any file, press the gear and fill in the address of your Swipe, such as `http://server:8000`. A Send to Swipe button then appears.
+
+If Swipe already has the file, or an earlier version you sent from here, you choose between replacing it and saving a copy. Replacing needs a Swipe with `PUT /api/items/{id}/file`.
 
 ## Keys
 
@@ -44,6 +50,7 @@ Eyesight keeps its window size and volume in `%APPDATA%\Eyesight`.
 | [ and ] | Slower, faster |
 | , and . | One frame back or ahead |
 | L | Loop |
+| S | Send to Swipe |
 | Delete | Move the file to the Recycle Bin |
 | Ctrl+O | Open a file |
 

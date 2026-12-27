@@ -91,6 +91,16 @@ After this step it can replace VLC and Photos day to day.
 
 See below.
 
+**Result, 27 December 2026: built.** Tested from a script against empty copies of Swipe, never the real library.
+
+- New files, new folders, tags, exact duplicates, changed files, copies, cancelling, an unreachable Swipe and items trashed since all work as planned.
+- When saving the tags failed, trying again sent only the tags.
+- The address is behind the gear button in the bar, because there is no settings page.
+- While a file is sent, the viewer keeps working. Closing Eyesight stops the upload, without a warning.
+- A Swipe without the new call still takes new files and copies. For Replace, Eyesight says that Swipe has to be updated.
+- Only `http://` addresses work.
+- Not tested: the real server, and a slow or dropping Wi-Fi connection.
+
 ### 4. Editing photos
 
 Crop, turn, blur an area, draw, and erase what was drawn, all with undo. Saving makes a copy by default. Overwriting the original is a separate choice, and writes a temporary file first so a crash can't ruin the photo.
@@ -133,7 +143,9 @@ A matching name alone does not count. Names like "image" or "screenshot" would m
 | Save a copy | The same, without `skip_duplicate` | Yes |
 | Name, folder, tags | `PATCH /api/items` | Yes |
 | New folder | `POST /api/folders` | Yes |
-| Replace the file of an item | `PUT /api/items/{id}/file` | **No, has to be added** |
+| Replace the file of an item | `PUT /api/items/{id}/file?name=` | Written and tested, live after Swipe's next update |
+
+Eyesight remembers a sent file by the random name Swipe gave it, so another Swipe can't be mixed up with this one.
 
 The new call streams the upload the way `/api/upload` does. It stores the file under a new name, so browsers don't show the old one from their cache, and clears the thumbnail and dimensions. The item keeps its id, tags, notes and folder. The old file becomes an item in Swipe's trash, so a wrong Replace can be undone.
 

@@ -8,6 +8,10 @@ pub struct Settings {
     pub size: [f32; 2],
     pub maximized: bool,
     pub volume: f64,
+    /// Where Swipe is, or empty. Without it there is no Send to Swipe button.
+    pub swipe: String,
+    /// The folder in Swipe that was used last.
+    pub swipe_folder: Option<i64>,
 }
 
 impl Default for Settings {
@@ -16,6 +20,8 @@ impl Default for Settings {
             size: [1280.0, 720.0],
             maximized: false,
             volume: 100.0,
+            swipe: String::new(),
+            swipe_folder: None,
         }
     }
 }
@@ -53,6 +59,8 @@ impl Settings {
                 ("width", Some(width)) => settings.size[0] = width.clamp(640.0, 16_000.0) as f32,
                 ("height", Some(height)) => settings.size[1] = height.clamp(360.0, 16_000.0) as f32,
                 ("volume", Some(volume)) => settings.volume = volume.clamp(0.0, 100.0),
+                ("swipe", _) => settings.swipe = value.into(),
+                ("swipe-folder", _) => settings.swipe_folder = value.parse().ok(),
                 ("maximized", _) => settings.maximized = value == "true",
                 _ => {}
             }
@@ -62,8 +70,15 @@ impl Settings {
 
     fn to_text(&self) -> String {
         format!(
-            "width={}\nheight={}\nmaximized={}\nvolume={}\n",
-            self.size[0], self.size[1], self.maximized, self.volume
+            "width={}\nheight={}\nmaximized={}\nvolume={}\nswipe={}\nswipe-folder={}\n",
+            self.size[0],
+            self.size[1],
+            self.maximized,
+            self.volume,
+            self.swipe,
+            self.swipe_folder
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
         )
     }
 }
@@ -78,6 +93,8 @@ mod tests {
             size: [900.5, 700.0],
             maximized: true,
             volume: 35.0,
+            swipe: "http://server:8000".into(),
+            swipe_folder: Some(7),
         };
         assert_eq!(Settings::parse(&settings.to_text()), settings);
     }
