@@ -7,18 +7,19 @@ use std::{
 };
 
 use eframe::egui::{
-    self, Button, Color32, ComboBox, Id, Label, ProgressBar, Response, RichText, ScrollArea,
-    Stroke, StrokeKind, TextEdit, Ui, pos2, vec2,
+    self, ComboBox, Frame, Id, Label, Margin, ProgressBar, Rect, Response, RichText, ScrollArea,
+    TextEdit, Ui, pos2, vec2,
 };
 
 use crate::{
-    Eyesight, Mail, Shown,
-    controls::{LIGHT_SUN, SPRUCE},
-    files,
+    Eyesight, Mail, Shown, files,
+    look::{self, CONTROL, S4, S8, S12, S16, S24, main_button, other_button},
     swipe::{self, Check, Folder, Found, How, Item, Job, Progress, Sent, Swipe},
 };
 
-const WIDTH: f32 = 320.0;
+const WIDTH: f32 = 360.0;
+/// With less room than this beside it, the panel covers the picture.
+const BESIDE: f32 = 640.0;
 
 pub enum Panel {
     Address {
@@ -78,41 +79,32 @@ impl Sending {
 }
 
 fn field(ui: &mut Ui, label: &str, text: &mut String, hint: &str) -> Response {
-    let label = ui.label(label).id;
+    let label = ui.weak(label).id;
     let response = ui
         .add(
             TextEdit::singleline(text)
                 .hint_text(hint.to_owned())
-                .margin(vec2(8.0, 7.0))
+                .frame(Frame::new().inner_margin(Margin::symmetric(12, 0)))
+                .min_size(vec2(0.0, CONTROL))
+                .align(egui::Align2::LEFT_CENTER)
                 .desired_width(f32::INFINITY),
         )
         .labelled_by(label);
-    if response.has_focus() {
-        let ring = Stroke::new(2.0, LIGHT_SUN);
-        ui.painter()
-            .rect_stroke(response.rect, 3.0, ring, StrokeKind::Inside);
-    }
-    ui.add_space(10.0);
+    look::field_edge(ui, &response);
     response
 }
 
-fn main_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
-    let button = Button::new(RichText::new(text).color(SPRUCE))
-        .fill(Color32::WHITE)
-        .min_size(vec2(84.0, 36.0));
-    ui.add_enabled(enabled, button).clicked()
+fn buttons<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.add_space(S24);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(S8, S8);
+        add(ui)
+    })
+    .inner
 }
 
-fn other_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
-    let button = Button::new(text)
-        .fill(Color32::from_white_alpha(30))
-        .min_size(vec2(84.0, 36.0));
-    ui.add_enabled(enabled, button).clicked()
-}
-
-/// Outside a row, the text of a button would be on the left.
 fn lone_cancel(ui: &mut Ui) -> bool {
-    ui.horizontal(|ui| other_button(ui, "Cancel", true)).inner
+    buttons(ui, |ui| other_button(ui, "Cancel", true))
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -294,33 +286,71 @@ impl Eyesight {
         }
     }
 
+    /// The window without the panel.
+    pub fn room(&self, ctx: &egui::Context) -> Rect {
+        let mut room = ctx.content_rect();
+        if self.panel.is_some() {
+            room.max.x -= WIDTH;
+        }
+        room
+    }
+
+    /// Where the picture goes. A panel only covers it when there is no room beside it.
+    pub fn stage(&self, ctx: &egui::Context) -> Rect {
+        let room = self.room(ctx);
+        if room.width() >= BESIDE {
+            room
+        } else {
+            ctx.content_rect()
+        }
+    }
+
     pub fn show_panel(&mut self, ctx: &egui::Context) {
+        let shown = look::ease(
+            ctx,
+            Id::unique("panel shown"),
+            self.panel.is_some(),
+            look::PANEL_TIME,
+        );
         let Some(mut panel) = self.panel.take() else {
+            if let Some(Some(id)) = self.before_panel.take() {
+                ctx.memory_mut(|memory| memory.request_focus(id));
+            }
             return;
         };
+        if self.before_panel.is_none() {
+            let before = ctx.memory(|memory| memory.focused());
+            if let Some(id) = before {
+                // Or Enter would still press that button behind the panel, such as Delete.
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+            self.before_panel = Some(before);
+        }
         let window = ctx.content_rect();
         let mut wish = Wish::Nothing;
         let area = egui::Area::new(Id::unique("panel"))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(window.right() - WIDTH, window.top()))
+            .constrain(false)
+            .fixed_pos(pos2(
+                window.right() - WIDTH + (1.0 - shown) * S16,
+                window.top(),
+            ))
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(Color32::from_gray(24))
-                    .inner_margin(20)
-                    .show(ui, |ui| {
-                        ui.set_width(WIDTH - 40.0);
-                        ui.set_height(window.height() - 40.0);
-                        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                            wish = match &mut panel {
-                                Panel::Address {
-                                    typed,
-                                    error,
-                                    fresh,
-                                } => address(ui, typed, error, fresh),
-                                Panel::Send(sending) => sending_panel(ui, sending),
-                            };
-                        });
+                ui.set_opacity(shown);
+                look::surface(0, Margin::same(24)).show(ui, |ui| {
+                    ui.set_width(WIDTH - 2.0 * S24);
+                    ui.set_height(window.height() - 2.0 * S24);
+                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                        wish = match &mut panel {
+                            Panel::Address {
+                                typed,
+                                error,
+                                fresh,
+                            } => address(ui, typed, error, fresh),
+                            Panel::Send(sending) => sending_panel(ui, sending),
+                        };
                     });
+                });
             });
         self.panel = Some(panel);
         if !self.is_sending() {
@@ -366,24 +396,28 @@ fn address(
     error: &mut Option<&'static str>,
     fresh: &mut bool,
 ) -> Wish {
-    ui.label(RichText::new("Swipe").size(20.0));
-    ui.add_space(12.0);
+    ui.label(RichText::new("Swipe address").font(look::title()));
+    ui.add_space(S16);
     let field = field(ui, "Address", typed, "http://server:8000");
+    ui.add_space(S4);
     if std::mem::take(fresh) {
         field.request_focus();
     }
     let enter = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-    ui.label("Adds a Send to Swipe button. Leave it empty to hide the button.");
+    ui.weak("Adds a Send to Swipe button. Leave it empty to hide the button.");
     if let Some(error) = error {
-        ui.add_space(8.0);
-        ui.colored_label(LIGHT_SUN, *error);
+        ui.add_space(S16);
+        look::error(ui, error);
     }
-    ui.add_space(16.0);
-    ui.horizontal(|ui| {
+    buttons(ui, |ui| {
         if main_button(ui, "Save", true) || enter {
             match swipe::clean_address(typed) {
                 Ok(address) => return Wish::Address(address),
-                Err(problem) => *error = Some(problem),
+                Err(problem) => {
+                    *error = Some(problem);
+                    // Back to the field, to correct it.
+                    *fresh = true;
+                }
             }
         }
         if other_button(ui, "Cancel", true) {
@@ -391,19 +425,17 @@ fn address(
         }
         Wish::Nothing
     })
-    .inner
 }
 
 fn sending_panel(ui: &mut Ui, sending: &mut Sending) -> Wish {
-    ui.label(RichText::new("Send to Swipe").size(20.0));
+    ui.label(RichText::new("Send to Swipe").font(look::title()));
     let file = sending.path.file_name().unwrap_or_default();
-    ui.add(Label::new(file.to_string_lossy()).truncate());
-    ui.add_space(12.0);
+    ui.add(Label::new(RichText::new(file.to_string_lossy()).weak()).truncate());
+    ui.add_space(S16);
 
     match sending.stage {
         Stage::Checking => {
             ui.label("Looking in Swipe…");
-            ui.add_space(16.0);
             if lone_cancel(ui) {
                 return Wish::Close;
             }
@@ -411,20 +443,17 @@ fn sending_panel(ui: &mut Ui, sending: &mut Sending) -> Wish {
         }
         Stage::Failed => {
             if let Some(error) = &sending.error {
-                ui.colored_label(LIGHT_SUN, error);
+                look::error(ui, error);
             }
-            ui.add_space(16.0);
-            return ui
-                .horizontal(|ui| {
-                    if main_button(ui, "Try again", true) {
-                        return Wish::Check;
-                    }
-                    if other_button(ui, "Cancel", true) {
-                        return Wish::Close;
-                    }
-                    Wish::Nothing
-                })
-                .inner;
+            return buttons(ui, |ui| {
+                if main_button(ui, "Try again", true) {
+                    return Wish::Check;
+                }
+                if other_button(ui, "Cancel", true) {
+                    return Wish::Close;
+                }
+                Wish::Nothing
+            });
         }
         Stage::Form | Stage::Busy => {}
     }
@@ -441,16 +470,17 @@ fn sending_panel(ui: &mut Ui, sending: &mut Sending) -> Wish {
         } else {
             format!("You sent this file before, as “{title}”, {place}. It has changed since.")
         });
-        ui.add_space(12.0);
+        ui.add_space(S16);
     }
-    ui.add_enabled_ui(!busy, |ui| form(ui, sending));
+    let enter = ui.add_enabled_ui(!busy, |ui| form(ui, sending)).inner;
 
     if let Some(error) = &sending.error {
+        ui.add_space(S16);
         if sending.saved.is_some() {
             ui.label("The file is in Swipe, but its name, folder and tags are not saved yet.");
+            ui.add_space(S4);
         }
-        ui.colored_label(LIGHT_SUN, error);
-        ui.add_space(8.0);
+        look::error(ui, error);
     }
     if busy {
         return show_progress(ui, &sending.progress);
@@ -458,10 +488,10 @@ fn sending_panel(ui: &mut Ui, sending: &mut Sending) -> Wish {
 
     let named = |name: &str| !name.trim().is_empty();
     let ready = named(&sending.name) && sending.new_folder.as_deref().is_none_or(named);
-    ui.horizontal_wrapped(|ui| {
+    buttons(ui, |ui| {
         match &sending.found {
             _ if sending.saved.is_some() => {
-                if main_button(ui, "Try again", ready) {
+                if main_button(ui, "Try again", ready) || enter && ready {
                     return Wish::Send(sending.how);
                 }
             }
@@ -474,7 +504,7 @@ fn sending_panel(ui: &mut Ui, sending: &mut Sending) -> Wish {
                 }
             }
             None => {
-                if main_button(ui, "Save", ready) {
+                if main_button(ui, "Save", ready) || enter && ready {
                     return Wish::Send(How::New);
                 }
             }
@@ -484,16 +514,18 @@ fn sending_panel(ui: &mut Ui, sending: &mut Sending) -> Wish {
         }
         Wish::Nothing
     })
-    .inner
 }
 
-fn form(ui: &mut Ui, sending: &mut Sending) {
+/// Returns whether Enter was pressed in a field.
+fn form(ui: &mut Ui, sending: &mut Sending) -> bool {
     let name = field(ui, "Name", &mut sending.name, "");
+    let mut left = name.lost_focus();
     if std::mem::take(&mut sending.fresh) {
         name.request_focus();
     }
+    ui.add_space(S12);
 
-    let label = ui.label("Folder").id;
+    let label = ui.weak("Folder").id;
     let shown = match sending.new_folder {
         Some(_) => "New folder".into(),
         None => sending.folder_name(sending.folder),
@@ -507,60 +539,58 @@ fn form(ui: &mut Ui, sending: &mut Sending) {
     choices.insert(0, ("No folder".into(), None));
     let mut picked_new = false;
     ui.scope(|ui| {
-        ui.spacing_mut().button_padding = vec2(8.0, 7.0);
-        ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::from_white_alpha(30);
-        ComboBox::from_id_salt("folder")
+        ui.spacing_mut().button_padding = vec2(S12, 10.0);
+        let folder = ComboBox::from_id_salt("folder")
             .width(ui.available_width())
             .truncate()
             .selected_text(shown)
+            .icon(|ui, rect, _, _| look::paint_down(ui, rect))
             .show_ui(ui, |ui| {
+                look::menu(ui, ui.available_width());
                 for (name, id) in choices {
                     let chosen = sending.new_folder.is_none() && sending.folder == id;
-                    if ui.selectable_label(chosen, name).clicked() {
+                    if look::choice(ui, chosen, &name) {
                         sending.folder = id;
                         sending.new_folder = None;
-                        // A click closes the menu by itself, Enter does not.
-                        ui.close();
                     }
                 }
-                if ui
-                    .selectable_label(sending.new_folder.is_some(), "New folder…")
-                    .clicked()
-                {
+                look::separator(ui);
+                if look::choice(ui, sending.new_folder.is_some(), "New folder…") {
                     sending.new_folder.get_or_insert_default();
                     picked_new = true;
-                    ui.close();
                 }
-            })
-            .response
-            .labelled_by(label);
+            });
+        look::return_focus(&folder.response, folder.inner.is_some());
+        look::field_edge(ui, &folder.response.labelled_by(label));
     });
-    ui.add_space(10.0);
+    ui.add_space(S12);
     if let Some(name) = &mut sending.new_folder {
         let field = field(ui, "Name of the new folder", name, "");
         if picked_new {
             field.request_focus();
         }
+        left |= field.lost_focus();
+        ui.add_space(S12);
     }
-    field(ui, "Tags", &mut sending.tags, "Separated by commas");
-    ui.add_space(6.0);
+    left |= field(ui, "Tags", &mut sending.tags, "Separated by commas").lost_focus();
+    left && ui.input(|input| input.key_pressed(egui::Key::Enter))
 }
 
 fn show_progress(ui: &mut Ui, progress: &Progress) -> Wish {
     let sent = progress.sent.load(Ordering::Relaxed);
     let total = progress.total.load(Ordering::Relaxed);
+    ui.add_space(S16);
     if total == 0 || sent >= total {
         ui.label("Saving…");
         return Wish::Nothing;
     }
     ui.add(
         ProgressBar::new(sent as f32 / total as f32)
-            .fill(LIGHT_SUN)
-            .desired_height(6.0)
-            .corner_radius(3),
+            .fill(look::LIGHT_SUN)
+            .desired_height(4.0)
+            .corner_radius(2),
     );
-    ui.label(format!("{} of {}", megabytes(sent), megabytes(total)));
-    ui.add_space(8.0);
+    ui.weak(format!("{} of {}", megabytes(sent), megabytes(total)));
     if lone_cancel(ui) {
         return Wish::Cancel;
     }

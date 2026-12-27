@@ -30,7 +30,7 @@ Eyesight keeps its settings, and a list of the files sent to Swipe, in `%APPDATA
 
 ## Send to Swipe
 
-Swipe is a self-hosted library for images and videos. Open any file, press the gear and fill in the address of your Swipe, such as `http://server:8000`. A Send to Swipe button then appears.
+Swipe is a self-hosted library for images and videos. Open any file, choose Swipe address in the More menu (…) and fill in the address of your Swipe, such as `http://server:8000`. A Send to Swipe button then appears.
 
 If Swipe already has the file, or an earlier version you sent from here, you choose between replacing it and saving a copy. Replacing needs a Swipe with `PUT /api/items/{id}/file`.
 

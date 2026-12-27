@@ -1,134 +1,39 @@
-//! The bar at the bottom, the start screen, and how they look.
+//! The bar at the bottom, the notices and the start screen.
 
-use std::{fs, ptr, time::Duration};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Button, Color32, CornerRadius, CursorIcon, FontData, FontDefinitions,
-    FontFamily, FontId, Id, Key, Layout, Response, RichText, Slider, Stroke, TextStyle,
-    TextureHandle, Ui, Vec2, ViewportCommand, WidgetInfo, pos2, vec2,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    self, Align2, Color32, CursorIcon, Id, Key, Margin, Rect, Shape, TextureHandle, Ui, Vec2,
+    ViewportCommand, pos2, vec2,
 };
 
-use crate::{Eyesight, SPEEDS, Shown, player::State};
+use crate::{
+    Eyesight, SPEEDS, Shown,
+    look::{self, CONTROL, S4, S8, S12, S16, S24, S32, S48, icon},
+    player::State,
+};
 
-pub const SPRUCE: Color32 = Color32::from_rgb(0x0F, 0x4A, 0x3C);
-pub const LIGHT_SUN: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x50);
 const REST: f32 = 2.0;
-
-/// Glyphs in Segoe MDL2 Assets, the icon font that comes with Windows.
-mod icon {
-    pub const PREVIOUS: &str = "\u{E76B}";
-    pub const NEXT: &str = "\u{E76C}";
-    pub const PLAY: &str = "\u{E768}";
-    pub const PAUSE: &str = "\u{E769}";
-    pub const VOLUME: &str = "\u{E767}";
-    pub const MUTED: &str = "\u{E74F}";
-    pub const LOOP: &str = "\u{E8ED}";
-    pub const OPEN: &str = "\u{E8E5}";
-    pub const TURN: &str = "\u{E7AD}";
-    pub const DELETE: &str = "\u{E74D}";
-    pub const FULL: &str = "\u{E740}";
-    pub const WINDOW: &str = "\u{E73F}";
-    pub const SEND: &str = "\u{E724}";
-    pub const SETTINGS: &str = "\u{E713}";
-}
+const BAR: f32 = 880.0;
+/// With less room than this, the bar would not fit.
+const LEAST: f32 = 540.0;
+const ZOOM: f32 = 56.0;
+/// How much wider the space between groups is than the space between buttons.
+const GROUP: f32 = S12 - S4;
 
 #[derive(Default)]
 pub struct Controls {
     logo: Option<TextureHandle>,
     /// Where the seek bar is being dragged to.
     seeking: Option<f64>,
-    height: f32,
+    bar: Option<Rect>,
     last_tab: f64,
 }
 
-fn icons() -> FontFamily {
-    FontFamily::Name("icons".into())
-}
-
-pub fn set_look(ctx: &egui::Context) {
-    let mut fonts = FontDefinitions::default();
-    fonts.families.insert(icons(), Vec::new());
-    for (file, family) in [
-        ("segoeui.ttf", FontFamily::Proportional),
-        ("segmdl2.ttf", icons()),
-    ] {
-        if let Ok(bytes) = fs::read(format!("C:\\Windows\\Fonts\\{file}")) {
-            fonts
-                .font_data
-                .insert(file.into(), FontData::from_owned(bytes).into());
-            fonts
-                .families
-                .entry(family)
-                .or_default()
-                .insert(0, file.into());
-        }
-    }
-    // A family without any font would crash.
-    let fallback = fonts.families[&FontFamily::Proportional].clone();
-    fonts.families.entry(icons()).or_default().extend(fallback);
-    ctx.set_fonts(fonts);
-
-    let mut animate = 1i32;
-    unsafe {
-        SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            ptr::from_mut(&mut animate).cast(),
-            0,
-        );
-    }
-    ctx.set_theme(egui::Theme::Dark);
-    ctx.options_mut(|options| options.zoom_with_keyboard = false);
-    ctx.all_styles_mut(|style| {
-        if animate == 0 {
-            style.animation_time = 0.0;
-        }
-        for text in [TextStyle::Body, TextStyle::Button] {
-            style.text_styles.insert(text, FontId::proportional(14.0));
-        }
-        style.spacing.item_spacing = vec2(4.0, 4.0);
-        style.spacing.slider_rail_height = 4.0;
-        style.visuals.slider_trailing_fill = true;
-        style.visuals.selection.bg_fill = LIGHT_SUN;
-        style.visuals.selection.stroke = Stroke::new(1.0, Color32::BLACK);
-        style.visuals.window_shadow = egui::Shadow::NONE;
-        style.visuals.popup_shadow = egui::Shadow::NONE;
-        let widgets = &mut style.visuals.widgets;
-        for widget in [
-            &mut widgets.inactive,
-            &mut widgets.hovered,
-            &mut widgets.active,
-            &mut widgets.open,
-        ] {
-            widget.corner_radius = CornerRadius::same(3);
-            widget.expansion = 0.0;
-            widget.bg_stroke = Stroke::NONE;
-            widget.fg_stroke.color = Color32::WHITE;
-            widget.weak_bg_fill = Color32::from_white_alpha(30);
-        }
-        widgets.noninteractive.fg_stroke.color = Color32::WHITE;
-        widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        widgets.inactive.bg_fill = Color32::from_white_alpha(70);
-        // Also marks the control that Tab went to.
-        widgets.active.bg_stroke = Stroke::new(2.0, LIGHT_SUN);
-    });
-}
-
-fn name(response: Response, enabled: bool, label: &str) -> Response {
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    response
-}
-
-/// The part before " (" is the name for screen readers, the rest is the key.
-fn icon_button(ui: &mut Ui, glyph: &str, tip: &str, on: bool) -> bool {
-    let color = if on { LIGHT_SUN } else { Color32::WHITE };
-    let text = RichText::new(glyph).font(FontId::new(16.0, icons()));
-    let response = ui.add(Button::new(text.color(color)).min_size(Vec2::splat(36.0)));
-    let label = tip.split(" (").next().unwrap_or(tip);
-    name(response, true, label).on_hover_text(tip).clicked()
+pub struct Notice {
+    text: String,
+    since: Instant,
+    until: Instant,
 }
 
 fn clock(seconds: f64) -> String {
@@ -142,13 +47,38 @@ fn clock(seconds: f64) -> String {
 }
 
 impl Eyesight {
+    /// A message to read.
+    pub fn notify(&mut self, text: impl Into<String>) {
+        self.show_text(text.into(), Duration::from_secs(5));
+    }
+
+    /// Confirms something that just changed.
+    pub fn confirm(&mut self, text: impl Into<String>) {
+        self.show_text(text.into(), Duration::from_millis(1500));
+    }
+
+    fn show_text(&mut self, text: String, time: Duration) {
+        let now = Instant::now();
+        // One that replaces another doesn't fade in again.
+        let last = self.notice.take().filter(|last| last.until > now);
+        self.notice = Some(Notice {
+            text,
+            since: last.map_or(now, |last| last.since),
+            until: now + time,
+        });
+    }
+
     pub fn show_controls(&mut self, ui: &mut Ui, playing: Option<&State>, whole: Option<f32>) {
         let ctx = ui.ctx().clone();
         if matches!(self.shown, Shown::Start) && self.loading.is_none() {
             self.start_screen(ui);
         }
-        self.show_notice(&ctx);
-        if self.current.is_none() {
+        let room = self.room(&ctx);
+        self.show_notice(&ctx, room);
+        // Its buttons don't work while the panel has the keyboard and the mouse.
+        let blocked = self.panel.is_some() && !self.is_sending();
+        if self.current.is_none() || blocked || room.width() < LEAST {
+            self.lift_subtitles(0.0);
             return;
         }
 
@@ -165,13 +95,15 @@ impl Eyesight {
         if tab {
             self.controls.last_tab = now;
         }
-        let over =
-            pointer.is_some_and(|pointer| pointer.y > window.bottom() - self.controls.height);
+        let near = self.controls.bar.map(|bar| bar.expand(S16));
+        let over = pointer
+            .zip(near)
+            .is_some_and(|(pointer, near)| near.contains(pointer));
         let wanted = (pointer.is_some() && (rested < REST || over))
             || (self.controls.last_tab > 0.0 && now - self.controls.last_tab < f64::from(REST))
             || self.controls.seeking.is_some()
             || matches!(self.shown, Shown::Broken)
-            || ctx.any_popup_open()
+            || egui::Popup::is_any_open(&ctx)
             || ctx.memory(|memory| memory.focused().is_some());
         if wanted {
             ctx.request_repaint_after(Duration::from_secs_f32(REST));
@@ -181,40 +113,54 @@ impl Eyesight {
 
         let video = playing.filter(|state| !state.still && !self.is_gif());
         if video.is_some() {
-            self.lift_subtitles(if wanted {
-                self.controls.height / window.height()
-            } else {
-                0.0
-            });
+            let covered = near
+                .filter(|_| wanted)
+                .map_or(0.0, |near| window.bottom() - near.top());
+            self.lift_subtitles(covered / window.height());
         }
-        let opacity = ctx.animate_bool(Id::unique("controls shown"), wanted);
-        if opacity == 0.0 {
+        let shown = look::ease(&ctx, Id::unique("controls shown"), wanted, look::QUICK);
+        if shown == 0.0 {
             return;
         }
 
+        let bottom = room.bottom() - S16 + (1.0 - shown) * S8;
+        // The few buttons of a photo always fit.
+        let wide = video.is_none() || room.width() >= BAR + 2.0 * S16;
         let area = egui::Area::new(Id::unique("controls"))
-            .fixed_pos(pos2(window.left(), window.bottom() - self.controls.height))
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos2(room.center().x, bottom))
             .show(&ctx, |ui| {
-                ui.set_opacity(opacity);
-                egui::Frame::new()
-                    .fill(Color32::from_black_alpha(200))
-                    .inner_margin(egui::Margin::symmetric(12, 6))
-                    .show(ui, |ui| {
-                        ui.set_width(window.width() - 24.0);
-                        if let Some(state) = video.filter(|state| state.duration > 0.0) {
+                ui.set_opacity(shown);
+                look::surface(look::BAR_CORNER, Margin::same(8)).show(ui, |ui| {
+                    if let Some(state) = video {
+                        ui.set_width(BAR.min(room.width() - 2.0 * S16) - 2.0 * S8);
+                        if state.duration > 0.0 {
                             self.seek_bar(ui, state);
                         }
-                        ui.horizontal(|ui| {
-                            self.left_buttons(ui, playing, video);
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                self.right_buttons(ui, whole, full);
-                            });
-                        });
+                    }
+                    ui.horizontal(|ui| {
+                        self.left_buttons(ui, playing, video, wide);
+                        let send = whole.is_some() && !self.settings.swipe.is_empty();
+                        if video.is_some() {
+                            // The buttons of the right side, and the spaces between them.
+                            let turn = wide && whole.is_some();
+                            let buttons =
+                                2 + [turn, send, wide].map(usize::from).iter().sum::<usize>();
+                            let mut width = buttons as f32 * (CONTROL + S4) - S4 + GROUP;
+                            if whole.is_some() {
+                                width += ZOOM + S4 + GROUP;
+                            }
+                            ui.add_space(ui.available_width() - width);
+                        } else {
+                            ui.add_space(GROUP);
+                        }
+                        self.right_buttons(ui, (whole, video), (send, wide, full));
                     });
+                });
             });
-        let height = area.response.rect.height();
-        if (height - self.controls.height).abs() > 0.5 {
-            self.controls.height = height;
+        let bar = area.response.rect;
+        if self.controls.bar != Some(bar) {
+            self.controls.bar = Some(bar);
             ctx.request_repaint();
         }
     }
@@ -231,17 +177,22 @@ impl Eyesight {
 
     fn seek_bar(&mut self, ui: &mut Ui, state: &State) {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = S8;
             let mut time = self.controls.seeking.unwrap_or(state.time);
-            ui.label(clock(time));
+            // Both sides are as wide as the longest time, so the slider stays where it is.
             let end = clock(state.duration);
-            let end_width = 8.0 + 8.0 * end.len() as f32;
-            ui.spacing_mut().slider_width = ui.available_width() - end_width;
-            let slider = Slider::new(&mut time, 0.0..=state.duration)
-                .show_value(false)
-                .smart_aim(false);
-            let response = ui.add(slider);
-            response.widget_info(|| WidgetInfo::slider(true, time, "Position"));
-            ui.label(end);
+            let digits = "0".repeat(end.len());
+            let galley = ui
+                .painter()
+                .layout_no_wrap(digits, look::body(), look::QUIET);
+            let side = vec2(galley.size().x + S8, 20.0);
+            let label = |ui: &mut Ui, text: String| {
+                ui.add_sized(side, egui::Label::new(egui::RichText::new(text).weak()));
+            };
+            label(ui, clock(time));
+            let width = ui.available_width() - side.x - S8;
+            let response = look::slider(ui, &mut time, state.duration, width, "Position", true);
+            label(ui, end);
             if response.changed()
                 && let Some(player) = &self.player
             {
@@ -263,172 +214,221 @@ impl Eyesight {
         });
     }
 
-    fn left_buttons(&mut self, ui: &mut Ui, playing: Option<&State>, video: Option<&State>) {
+    fn left_buttons(
+        &mut self,
+        ui: &mut Ui,
+        playing: Option<&State>,
+        video: Option<&State>,
+        wide: bool,
+    ) {
         let ctx = ui.ctx().clone();
-        let browse = if video.is_some() {
-            ["Previous file (Page Up)", "Next file (Page Down)"]
+        let keys = if video.is_some() {
+            ["Page Up", "Page Down"]
         } else {
-            ["Previous file (Left)", "Next file (Right)"]
+            ["Left", "Right"]
         };
-        if icon_button(ui, icon::PREVIOUS, browse[0], false) {
+        if look::icon_button(ui, icon::PREVIOUS, "Previous file", keys[0]) {
             self.step(&ctx, false);
         }
-        if icon_button(ui, icon::NEXT, browse[1], false) {
+        if look::icon_button(ui, icon::NEXT, "Next file", keys[1]) {
             self.step(&ctx, true);
         }
-        if let Some(state) = playing.filter(|state| !state.still) {
-            let (glyph, tip) = if state.paused || state.ended {
-                (icon::PLAY, "Play (Space)")
-            } else {
-                (icon::PAUSE, "Pause (Space)")
-            };
-            if icon_button(ui, glyph, tip, false)
-                && let Some(player) = &self.player
-            {
-                player.toggle_pause();
-            }
-        }
-        let Some(state) = video else { return };
-
-        let (glyph, tip) = if state.muted {
-            (icon::MUTED, "Sound on (M)")
-        } else {
-            (icon::VOLUME, "Mute (M)")
+        let Some(state) = playing.filter(|state| !state.still) else {
+            return;
         };
-        if icon_button(ui, glyph, tip, false)
+        ui.add_space(GROUP);
+        let (glyph, label) = if state.paused || state.ended {
+            (icon::PLAY, "Play")
+        } else {
+            (icon::PAUSE, "Pause")
+        };
+        if look::icon_button(ui, glyph, label, "Space")
+            && let Some(player) = &self.player
+        {
+            player.toggle_pause();
+        }
+        if video.is_none() {
+            return;
+        }
+
+        let (glyph, label) = if state.muted {
+            (icon::MUTED, "Sound on")
+        } else {
+            (icon::VOLUME, "Mute")
+        };
+        if look::icon_button(ui, glyph, label, "M")
             && let Some(player) = &self.player
         {
             player.command(&["cycle", "mute"]);
         }
         let mut volume = self.settings.volume;
-        ui.spacing_mut().slider_width = 90.0;
-        let slider = Slider::new(&mut volume, 0.0..=100.0).show_value(false);
-        let response = ui
-            .add(slider)
-            .on_hover_text("Volume (scroll, or Up and Down)");
-        response.widget_info(|| WidgetInfo::slider(true, volume, "Volume"));
+        let response = look::slider(ui, &mut volume, 100.0, 96.0, "Volume", false);
+        look::tip(&response, "Volume", "Scroll, Up, Down");
         if response.changed() {
             self.set_volume(volume.round());
         }
 
-        if icon_button(ui, icon::LOOP, "Loop (L)", self.looping) {
+        if !wide {
+            return;
+        }
+        ui.add_space(GROUP);
+        if look::switch_button(ui, icon::LOOP, "Loop", "L", self.looping) {
             self.toggle_loop();
         }
-        ui.spacing_mut().button_padding = vec2(8.0, 9.0);
-        let menu = ui.menu_button(format!("{}×", state.speed), |ui| {
-            for speed in SPEEDS {
-                if ui
-                    .selectable_label(speed == state.speed, format!("{speed}×"))
-                    .clicked()
-                {
-                    self.set_speed(speed);
-                    ui.close();
+        look::menu_button(ui, format!("{}×", state.speed), "Speed", "[ and ]", |ui| {
+            self.speeds(ui, state);
+        });
+        for (sound, label) in [(true, "Audio"), (false, "Subtitles")] {
+            if has_choice(state, sound) {
+                look::menu_button(ui, label, label, "", |ui| self.tracks(ui, state, sound));
+            }
+        }
+    }
+
+    fn speeds(&mut self, ui: &mut Ui, state: &State) {
+        for speed in SPEEDS {
+            if look::choice(ui, speed == state.speed, &format!("{speed}×")) {
+                self.set_speed(speed);
+            }
+        }
+    }
+
+    fn tracks(&mut self, ui: &mut Ui, state: &State, sound: bool) {
+        let tracks = || state.tracks.iter().filter(|track| track.sound == sound);
+        let mut chosen = None;
+        if !sound && look::choice(ui, !tracks().any(|track| track.selected), "Off") {
+            chosen = Some("no");
+        }
+        for track in tracks() {
+            if look::choice(ui, track.selected, &track.name) {
+                chosen = Some(&track.id);
+            }
+        }
+        if let (Some(id), Some(player)) = (chosen, &self.player) {
+            player.set(if sound { "aid" } else { "sid" }, id);
+        }
+    }
+
+    /// In the order they are on screen, because Tab follows that.
+    fn right_buttons(
+        &mut self,
+        ui: &mut Ui,
+        (whole, video): (Option<f32>, Option<&State>),
+        (send, wide, full): (bool, bool, bool),
+    ) {
+        let ctx = ui.ctx().clone();
+        if let Some(whole) = whole {
+            let zoom = format!("{:.0}%", self.view.zoom(whole) * 100.0);
+            let (label, keys) = if self.view.is_whole() {
+                ("Actual size", "1")
+            } else {
+                ("Fit to window", "0")
+            };
+            if look::text_button(ui, zoom, ZOOM, label, keys) {
+                if self.view.is_whole() {
+                    self.view.zoom_to(1.0, Vec2::ZERO, whole);
+                } else {
+                    self.view.show_whole();
+                }
+            }
+            if wide && look::icon_button(ui, icon::TURN, "Turn", "R") {
+                self.view.turn();
+            }
+            ui.add_space(GROUP);
+        }
+        if send && look::icon_button(ui, icon::SEND, "Send to Swipe", "S") {
+            self.open_send();
+        }
+        if wide && look::icon_button(ui, icon::DELETE, "Delete", "Del") {
+            self.delete(&ctx);
+        }
+        ui.add_space(GROUP);
+        look::more_button(ui, |ui| {
+            if !wide {
+                self.folded(ui, whole.is_some(), video);
+            }
+            if look::item(ui, "Open a file…", "Ctrl+O") {
+                self.pick();
+            }
+            if look::item(ui, "Swipe address…", "") {
+                self.open_address();
+            }
+            if !wide {
+                look::separator(ui);
+                if look::item(ui, "Delete", "Del") {
+                    self.delete(&ctx);
                 }
             }
         });
-        name(menu.response, true, "Speed").on_hover_text("Speed ([ and ])");
-
-        for (sound, label, property) in [(true, "Audio", "aid"), (false, "Subtitles", "sid")] {
-            let tracks = || {
-                state
-                    .tracks
-                    .iter()
-                    .filter(move |track| track.sound == sound)
-            };
-            if tracks().count() <= usize::from(sound) {
-                continue;
-            }
-            ui.menu_button(label, |ui| {
-                let off = !tracks().any(|track| track.selected);
-                let mut chosen = None;
-                if !sound && ui.selectable_label(off, "Off").clicked() {
-                    chosen = Some("no");
-                }
-                for track in tracks() {
-                    if ui.selectable_label(track.selected, &track.name).clicked() {
-                        chosen = Some(&track.id);
-                    }
-                }
-                if let (Some(id), Some(player)) = (chosen, &self.player) {
-                    player.set(property, id);
-                    ui.close();
-                }
-            });
-        }
-    }
-
-    fn right_buttons(&mut self, ui: &mut Ui, whole: Option<f32>, full: bool) {
-        let ctx = ui.ctx().clone();
-        let (glyph, tip) = if full {
-            (icon::WINDOW, "Leave full screen (F)")
+        let (glyph, label) = if full {
+            (icon::WINDOW, "Leave full screen")
         } else {
-            (icon::FULL, "Full screen (F)")
+            (icon::FULL, "Full screen")
         };
-        if icon_button(ui, glyph, tip, false) {
+        if look::icon_button(ui, glyph, label, "F") {
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full));
         }
-        if icon_button(ui, icon::SETTINGS, "Swipe address", false) {
-            self.open_address();
-        }
-        if icon_button(ui, icon::DELETE, "Delete (Del)", false) {
-            self.delete(&ctx);
-        }
-        if icon_button(ui, icon::OPEN, "Open a file (Ctrl+O)", false) {
-            self.pick();
-        }
-        let Some(whole) = whole else { return };
-        if !self.settings.swipe.is_empty()
-            && icon_button(ui, icon::SEND, "Send to Swipe (S)", false)
-        {
-            self.open_send();
-        }
-        if icon_button(ui, icon::TURN, "Turn (R)", false) {
-            self.view.turn();
-        }
-        let zoom = format!("{:.0}%", self.view.zoom(whole) * 100.0);
-        let tip = if self.view.is_whole() {
-            "Actual size (1)"
-        } else {
-            "Fit to window (0)"
-        };
-        let button = Button::new(zoom).min_size(vec2(52.0, 36.0));
-        let label = tip.split(" (").next().unwrap_or(tip);
-        if name(ui.add(button), true, label)
-            .on_hover_text(tip)
-            .clicked()
-        {
-            if self.view.is_whole() {
-                self.view.zoom_to(1.0, Vec2::ZERO, whole);
-            } else {
-                self.view.show_whole();
-            }
-        }
     }
 
-    fn show_notice(&mut self, ctx: &egui::Context) {
-        let Some((text, since)) = &self.notice else {
-            return;
-        };
-        let left = Duration::from_millis(2500).saturating_sub(since.elapsed());
+    /// What doesn't fit in the bar of a narrow window.
+    fn folded(&mut self, ui: &mut Ui, picture: bool, video: Option<&State>) {
+        if let Some(state) = video {
+            look::submenu(ui, "Speed", |ui| self.speeds(ui, state));
+            for (sound, label) in [(true, "Audio"), (false, "Subtitles")] {
+                if has_choice(state, sound) {
+                    look::submenu(ui, label, |ui| self.tracks(ui, state, sound));
+                }
+            }
+            let label = if self.looping { "Stop looping" } else { "Loop" };
+            if look::item(ui, label, "L") {
+                self.toggle_loop();
+            }
+        }
+        if picture && look::item(ui, "Turn", "R") {
+            self.view.turn();
+        }
+        look::separator(ui);
+    }
+
+    fn show_notice(&mut self, ctx: &egui::Context, room: Rect) {
+        let Some(notice) = &self.notice else { return };
+        let left = notice.until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             self.notice = None;
             return;
         }
-        ctx.request_repaint_after(left);
+        let near = left.min(notice.since.elapsed()).as_secs_f32();
+        let shown = if ctx.global_style().animation_time == 0.0 {
+            1.0
+        } else {
+            (near / look::QUICK).min(1.0)
+        };
+        let fade = Duration::from_secs_f32(look::QUICK);
+        ctx.request_repaint_after(if shown < 1.0 {
+            Duration::ZERO
+        } else {
+            left.saturating_sub(fade)
+        });
         egui::Area::new(Id::unique("notice"))
-            .anchor(Align2::LEFT_TOP, [16.0, 16.0])
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(pos2(room.center().x, room.top() + S16))
+            .order(egui::Order::Tooltip)
             .interactable(false)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(Color32::from_black_alpha(200))
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .show(ui, |ui| ui.label(RichText::new(text).color(Color32::WHITE)));
+                ui.set_opacity(shown);
+                ui.set_max_width(room.width() - 2.0 * S16);
+                look::surface(look::CORNER, Margin::symmetric(12, 8))
+                    .show(ui, |ui| ui.label(&notice.text));
             });
     }
 
     fn start_screen(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let window = ctx.content_rect();
+        let dropping = ctx.input(|input| !input.raw.hovered_files.is_empty());
+        let sun = look::ease(&ctx, Id::unique("sunrise"), dropping, look::SUNRISE);
+        landscape(ui, window, sun);
+
         let logo = self.controls.logo.get_or_insert_with(|| {
             let png = include_bytes!("../design/kit/png/horizontal-on-dark.png");
             let image = image::load_from_memory(png)
@@ -442,37 +442,74 @@ impl Eyesight {
             let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &image);
             ctx.load_texture("logo", pixels, options)
         });
-        let size = vec2(
-            320.0,
-            320.0 * logo.resolution_vec2().y / logo.resolution_vec2().x,
+        let (margin, width) = if window.width() < 840.0 {
+            (S32, 240.0)
+        } else {
+            (S48, 320.0)
+        };
+        let logo_size = vec2(
+            width,
+            width * logo.resolution_vec2().y / logo.resolution_vec2().x,
         );
-        let place = egui::Rect::from_center_size(window.center() - vec2(0.0, 60.0), size);
+        let height = logo_size.y + S32 + CONTROL + S12 + 20.0;
+        let corner = pos2(
+            window.left() + margin,
+            (window.center().y - height / 2.0).round(),
+        );
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         ui.painter().image(
             logo.id(),
-            place,
-            egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Rect::from_min_size(corner, logo_size),
+            whole,
             Color32::WHITE,
         );
-        let middle = window.center() + vec2(0.0, 40.0);
-        let button =
-            Button::new(RichText::new("Open a file").size(16.0).color(SPRUCE)).fill(Color32::WHITE);
-        if ui
-            .place(
-                egui::Rect::from_center_size(middle, vec2(140.0, 40.0)),
-                button,
-            )
-            .clicked()
-        {
-            self.pick();
-        }
-        ui.painter().text(
-            middle + vec2(0.0, 44.0),
-            Align2::CENTER_CENTER,
-            "or drop one here",
-            FontId::proportional(14.0),
-            Color32::WHITE,
+        let place = Rect::from_min_size(
+            corner + vec2(0.0, logo_size.y + S32),
+            vec2(width, CONTROL + S12 + 20.0),
         );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+            ui.spacing_mut().button_padding.x = S24;
+            ui.spacing_mut().item_spacing.y = S12;
+            if look::main_button(ui, "Open a file", true) {
+                self.pick();
+            }
+            ui.label(if dropping {
+                "Drop it to open"
+            } else {
+                "or drop one here"
+            });
+        });
     }
+}
+
+/// The mountain and the sun of the logo. `sun` goes from 0, just coming up, to 1, where the logo has it.
+fn landscape(ui: &Ui, window: Rect, sun: f32) {
+    let ridge = |x: f32, y: f32, color| {
+        let top = window.min + window.size() * vec2(x, y);
+        let deep = window.bottom() - top.y;
+        // As steep as in the logo.
+        let points = vec![
+            top,
+            pos2(top.x + deep, window.bottom()),
+            pos2(top.x - deep, window.bottom()),
+        ];
+        ui.painter()
+            .add(Shape::convex_polygon(points, color, egui::Stroke::NONE));
+        top
+    };
+    let size = window.height() / 14.0;
+    let top = window.min + window.size() * vec2(0.74, 0.36);
+    let low = egui::lerp(2.9..=0.3, sun);
+    ui.painter()
+        .circle_filled(top + vec2(-2.9, low) * size, size, look::LIGHT_SUN);
+    ridge(0.74, 0.36, Color32::from_rgb(0x1C, 0x66, 0x54));
+    ridge(0.95, 0.62, Color32::from_rgb(0x0B, 0x38, 0x2D));
+}
+
+/// Whether there is anything to choose. Subtitles can always be turned off.
+fn has_choice(state: &State, sound: bool) -> bool {
+    let tracks = state.tracks.iter().filter(|track| track.sound == sound);
+    tracks.count() > usize::from(sound)
 }
 
 #[cfg(test)]

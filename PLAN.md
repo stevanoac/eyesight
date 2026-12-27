@@ -95,11 +95,26 @@ See below.
 
 - New files, new folders, tags, exact duplicates, changed files, copies, cancelling, an unreachable Swipe and items trashed since all work as planned.
 - When saving the tags failed, trying again sent only the tags.
-- The address is behind the gear button in the bar, because there is no settings page.
+- The address is in the More menu of the bar, because there is no settings page.
 - While a file is sent, the viewer keeps working. Closing Eyesight stops the upload, without a warning.
 - A Swipe without the new call still takes new files and copies. For Replace, Eyesight says that Swipe has to be updated.
 - Only `http://` addresses work.
 - Not tested: the real server, and a slow or dropping Wi-Fi connection.
+
+### 3.5. The look
+
+Redo every screen after one [design spec](design/spec.md), with Apple's guidelines as the base and one spacing scale.
+
+**Result, 27 December 2026: built.**
+
+- The controls are a solid bar that floats at the bottom. It no longer takes on the colors of the photo.
+- The Swipe panel stands beside the picture in windows from 1000 px wide, where it used to cover it.
+- In a narrow window, less used buttons move into a More menu. Before, a video with several tracks had more buttons than fit.
+- Orange marks the playhead, choices and keyboard focus, no longer errors.
+- With Delete focused, S and then Enter could delete the file behind the Swipe panel. Fixed, together with menus that closed the whole panel on Escape.
+- Everything can be reached by keyboard, and focus returns after a menu or panel closes.
+- Checked in screenshots from 640x360 to 1280x720, and by sending a file with only the keyboard.
+- Not tested: a real drag onto the start screen, Windows with animations off, Windows 10 fonts, a screen reader, and other screen scaling.
 
 ### 4. Editing photos
 
@@ -159,7 +174,7 @@ The new call streams the upload the way `/api/upload` does. It stores the file u
 
 ## Look
 
-A look of its own, built around the [logo and its colors](design/kit/README.md). Plain words, sentence case, no text under 13 px, no gradients, glows, badges or cards. The picture fills the window. Controls fade when the mouse rests, but stay reachable by keyboard. Respect reduced motion.
+See the [design spec](design/spec.md). New screens, such as the editing tools, follow it too.
 
 ## Before it goes public
 

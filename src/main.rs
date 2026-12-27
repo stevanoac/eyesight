@@ -3,6 +3,7 @@
 mod controls;
 mod files;
 mod handoff;
+mod look;
 mod panel;
 mod photo;
 mod player;
@@ -22,7 +23,9 @@ use std::{
 };
 
 use eframe::{
-    egui::{self, Color32, CursorIcon, Event, Key, MouseWheelUnit, Sense, Vec2, ViewportCommand},
+    egui::{
+        self, Align2, Color32, CursorIcon, Event, Key, MouseWheelUnit, Sense, Vec2, ViewportCommand,
+    },
     egui_glow,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -116,10 +119,14 @@ struct Eyesight {
     /// The zoom, position and turn mpv was last told.
     sent_view: (f64, Vec2, u8),
     sent_subtitles: i32,
+    /// How much of the window mpv leaves free on the right, for the panel.
+    sent_margin: f32,
     looping: bool,
-    notice: Option<(String, Instant)>,
+    notice: Option<controls::Notice>,
     controls: controls::Controls,
     panel: Option<Panel>,
+    /// What had the keyboard before the panel opened.
+    before_panel: Option<Option<egui::Id>>,
     settings: Settings,
 }
 
@@ -131,7 +138,7 @@ impl Eyesight {
         settings: Settings,
     ) -> Self {
         let _ = post.ctx.set(cc.egui_ctx.clone());
-        controls::set_look(&cc.egui_ctx);
+        look::set_look(&cc.egui_ctx);
         let window = match cc.window_handle().map(|handle| handle.as_raw()) {
             Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
             _ => 0,
@@ -153,10 +160,12 @@ impl Eyesight {
             view: View::default(),
             sent_view: (0.0, Vec2::ZERO, 0),
             sent_subtitles: 100,
+            sent_margin: 0.0,
             looping: false,
             notice: None,
             controls: controls::Controls::default(),
             panel: None,
+            before_panel: None,
             settings,
         };
         if let Some(path) = first {
@@ -165,10 +174,6 @@ impl Eyesight {
             app.begin(&cc.egui_ctx, path);
         }
         app
-    }
-
-    fn notify(&mut self, text: impl Into<String>) {
-        self.notice = Some((text.into(), Instant::now()));
     }
 
     fn open(&mut self, ctx: &egui::Context, path: PathBuf) {
@@ -331,7 +336,7 @@ impl Eyesight {
         if let Some(player) = &self.player {
             player.set("speed", speed);
         }
-        self.notify(format!("Speed {speed}×"));
+        self.confirm(format!("Speed {speed}×"));
     }
 
     fn set_volume(&mut self, volume: f64) {
@@ -341,7 +346,7 @@ impl Eyesight {
             player.set("volume", volume);
             player.set("mute", "no");
         }
-        self.notify(format!("Volume {volume:.0}%"));
+        self.confirm(format!("Volume {volume:.0}%"));
     }
 
     fn toggle_loop(&mut self) {
@@ -349,13 +354,14 @@ impl Eyesight {
         if let Some(player) = &self.player {
             player.set("loop-file", if self.looping { "inf" } else { "no" });
         }
-        self.notify(if self.looping { "Loop on" } else { "Loop off" });
+        self.confirm(if self.looping { "Loop on" } else { "Loop off" });
     }
 
     fn keys(&mut self, ctx: &egui::Context, playing: Option<&State>, whole: f32) {
+        let popup = egui::Popup::is_any_open(ctx);
         if self.panel.is_some() && !self.is_sending() {
             // Everything else is typed into the panel. Escape closes an open menu first.
-            if ctx.input(|input| input.key_pressed(Key::Escape)) && !ctx.any_popup_open() {
+            if ctx.input(|input| input.key_pressed(Key::Escape)) && !popup {
                 self.close_panel();
             }
             return;
@@ -455,7 +461,8 @@ impl Eyesight {
                 Key::S => self.open_send(),
                 Key::Delete => self.delete(ctx),
                 Key::F => ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full)),
-                Key::Escape if full && !focused => {
+                Key::Enter if self.current.is_none() && !focused => self.pick(),
+                Key::Escape if full && !focused && !popup => {
                     ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
                 }
                 _ => {}
@@ -465,7 +472,7 @@ impl Eyesight {
 
     fn mouse(&mut self, ui: &egui::Ui, video: bool, whole: f32) {
         let ctx = ui.ctx();
-        let window = ctx.content_rect();
+        let window = self.stage(ctx);
         let response = ui.interact(
             window,
             egui::Id::unique("picture"),
@@ -516,8 +523,12 @@ impl Eyesight {
     }
 
     /// Tells mpv about zoom, position and turning.
-    fn send_view(&mut self, size: Vec2, window: Vec2, whole: f32) {
+    fn send_view(&mut self, size: Vec2, window: Vec2, whole: f32, margin: f32) {
         let Some(player) = &self.player else { return };
+        if margin != self.sent_margin {
+            player.set("video-margin-ratio-right", margin);
+            self.sent_margin = margin;
+        }
         let fills = view::whole(size, window, true);
         let shown = size * self.view.zoom(whole);
         let zoom = f64::from(self.view.zoom(whole) / fills).log2();
@@ -535,23 +546,28 @@ impl Eyesight {
     }
 
     fn picture(&self, ui: &egui::Ui) {
-        let window = ui.ctx().content_rect();
+        let window = self.stage(ui.ctx());
         let late = self.loading.is_some_and(|since| since.elapsed() > PATIENCE);
         let message = match &self.shown {
-            _ if late => Some("Opening…"),
-            Shown::Broken => Some(
-                "Eyesight can't open this file.\nIt may be damaged, or a type it doesn't know.",
-            ),
+            _ if late => Some(("Opening…", "")),
+            Shown::Broken => Some((
+                "Can't open this file",
+                "It may be damaged, or a type Eyesight doesn't know",
+            )),
             _ => None,
         };
-        if let Some(message) = message {
-            ui.painter().text(
-                window.center(),
-                egui::Align2::CENTER_CENTER,
-                message,
-                egui::FontId::proportional(18.0),
-                Color32::from_gray(220),
+        if let Some((title, more)) = message {
+            let painter = ui.painter();
+            let place = window.center();
+            painter.text(
+                place,
+                Align2::CENTER_BOTTOM,
+                title,
+                look::title(),
+                look::TEXT,
             );
+            let place = place + egui::vec2(0.0, look::S8);
+            painter.text(place, Align2::CENTER_TOP, more, look::body(), look::QUIET);
         } else if let Shown::Photo(photo) = &self.shown {
             let points = ui.ctx().pixels_per_point();
             let turned = turned(photo.size, self.view.turns);
@@ -574,7 +590,7 @@ impl Eyesight {
         } else if let (Shown::Video, Some(player)) = (&self.shown, &self.player) {
             let (renderer, probe) = (player.renderer.clone(), self.probe.clone());
             ui.painter().add(egui::PaintCallback {
-                rect: window,
+                rect: ui.ctx().content_rect(),
                 callback: Arc::new(egui_glow::CallbackFn::new(move |info, painter| {
                     if let Some(renderer) = renderer.lock().unwrap().as_ref() {
                         let new_frame = renderer.draw(info.screen_size_px);
@@ -630,7 +646,8 @@ impl eframe::App for Eyesight {
             self.post.list(current);
         }
 
-        let window = ctx.content_rect().size() * ctx.pixels_per_point();
+        let window = self.stage(&ctx).size() * ctx.pixels_per_point();
+        let margin = 1.0 - self.stage(&ctx).width() / ctx.content_rect().width();
         let size = match (&self.shown, &playing) {
             (Shown::Photo(photo), _) => Some(turned(photo.size, self.view.turns)),
             (_, Some(state)) => state.size,
@@ -646,7 +663,7 @@ impl eframe::App for Eyesight {
         if let Some(size) = size {
             self.view.settle(size, window, whole);
             if playing.is_some() && self.loading.is_none() {
-                self.send_view(size, window, whole);
+                self.send_view(size, window, whole, margin);
             }
         }
 
@@ -667,7 +684,7 @@ impl eframe::App for Eyesight {
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         let color = match self.shown {
-            Shown::Start if self.loading.is_none() => controls::SPRUCE,
+            Shown::Start if self.loading.is_none() => look::SPRUCE,
             _ => Color32::BLACK,
         };
         color.to_normalized_gamma_f32()
