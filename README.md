@@ -7,7 +7,7 @@
 
 A fast viewer for images and videos on Windows, written in Rust. One app in place of VLC and Microsoft Photos.
 
-So far it is a bare window that plays one file. [PLAN.md](PLAN.md) has the design and the order of work.
+It opens photos and videos and steps through a folder. There is no installer yet, and no editing. [PLAN.md](PLAN.md) has the design and the order of work.
 
 ## Build
 
@@ -18,4 +18,22 @@ powershell -ExecutionPolicy Bypass -File tools\get-mpv.ps1
 cargo run --release -- "C:\path\to\video.mp4"
 ```
 
-Space pauses, F is full screen.
+## Keys
+
+| Key | Does |
+|---|---|
+| Left, Right | Previous or next file. In a video, 5 seconds back or ahead |
+| Page Up, Page Down | Previous or next file, also in a video |
+| Mouse wheel, + and - | Zoom. Drag to move around |
+| 0, 1 | Fit to window, actual size |
+| R | Turn |
+| F or double-click, Esc | Full screen, and back |
+| Space | Play or pause |
+| Up, Down, M | Volume, mute |
+| [ and ] | Slower, faster |
+| , and . | One frame back or ahead |
+| L | Loop |
+| Delete | Move the file to the Recycle Bin |
+| Ctrl+O | Open a file |
+
+Tab reaches every button.

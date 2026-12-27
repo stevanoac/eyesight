@@ -67,7 +67,11 @@ impl Probe {
         }
     }
 
-    /// Called right after mpv has drawn.
+    pub fn is_on(&self) -> bool {
+        self.path.is_some()
+    }
+
+    /// Called right after a picture is drawn.
     pub fn painted(&self, gl: &glow::Context, new_frame: bool) {
         if self.path.is_none() || !new_frame {
             return;
@@ -107,8 +111,8 @@ impl Probe {
         }
     }
 
-    /// Called from the thread that talks to mpv.
-    pub fn report(&self, mpv: &Mpv, ctx: &Context) {
+    /// Called from the thread that talks to mpv, or from the window for photos.
+    pub fn report(&self, mpv: Option<&Mpv>, ctx: &Context) {
         let Some(path) = &self.path else { return };
         let mut seen = self.seen.lock().unwrap();
         let Some((first, clock)) = seen.first else {
@@ -127,8 +131,8 @@ impl Probe {
         drop(seen);
         for name in STATS {
             let value = mpv
-                .get_property::<String>(name)
-                .unwrap_or_else(|_| "-".into());
+                .and_then(|mpv| mpv.get_property::<String>(name).ok())
+                .unwrap_or_else(|| "-".into());
             text += &format!("{name}={}\n", value.replace('\n', " / "));
         }
         fs::write(format!("{path}.txt"), text).unwrap();

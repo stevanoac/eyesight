@@ -1,0 +1,190 @@
+//! Photos, decoded to pixels and drawn by us.
+
+use std::path::Path;
+
+use eframe::egui::{
+    Color32, ColorImage, Context, Mesh, Painter, Pos2, Rect, Shape, TextureFilter, TextureHandle,
+    TextureOptions, Vec2, epaint::Vertex, pos2, vec2,
+};
+use image::{
+    DynamicImage, ImageDecoder, ImageError, ImageReader,
+    error::{LimitError, LimitErrorKind},
+};
+
+/// Every graphics card from the last ten years takes textures of 8192 pixels. Larger photos are split.
+const TILE: usize = 8190;
+const MOST_BYTES: u64 = 4 << 30;
+
+struct Tile<T> {
+    /// In photo pixels.
+    area: Rect,
+    /// The part of the texture to show. Split photos have a spare pixel around it to hide the seams.
+    uv: Rect,
+    pixels: T,
+}
+
+/// Decoded, but not on the graphics card yet.
+pub struct Decoded {
+    size: [usize; 2],
+    see_through: bool,
+    tiles: Vec<Tile<ColorImage>>,
+}
+
+pub struct Photo {
+    pub size: Vec2,
+    see_through: bool,
+    tiles: Vec<Tile<TextureHandle>>,
+}
+
+pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
+    let mut reader = ImageReader::open(path)?.with_guessed_format()?;
+    // The size is checked below instead, because the usual limit is too low for large photos.
+    reader.no_limits();
+    let mut decoder = reader.into_decoder()?;
+    if decoder.total_bytes() > MOST_BYTES {
+        let kind = LimitErrorKind::InsufficientMemory;
+        return Err(ImageError::Limits(LimitError::from_kind(kind)));
+    }
+    let orientation = decoder.orientation()?;
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(split(image, TILE))
+}
+
+/// Start, end, and the same with a spare pixel on each inner side.
+fn spans(length: usize, tile: usize) -> impl Iterator<Item = [usize; 4]> {
+    (0..length).step_by(tile).map(move |from| {
+        let to = (from + tile).min(length);
+        [from, to, from.saturating_sub(1), (to + 1).min(length)]
+    })
+}
+
+fn split(image: DynamicImage, tile: usize) -> Decoded {
+    let size = [image.width() as usize, image.height() as usize];
+    let (channels, bytes) = if image.color().has_alpha() {
+        (4, image.into_rgba8().into_raw())
+    } else {
+        (3, image.into_rgb8().into_raw())
+    };
+    let color = |pixel: &[u8]| match *pixel {
+        [r, g, b, a] => Color32::from_rgba_unmultiplied(r, g, b, a),
+        _ => Color32::from_rgb(pixel[0], pixel[1], pixel[2]),
+    };
+    let mut tiles = Vec::new();
+    for [top, bottom, y0, y1] in spans(size[1], tile) {
+        for [left, right, x0, x1] in spans(size[0], tile) {
+            let mut pixels = Vec::with_capacity((x1 - x0) * (y1 - y0));
+            for y in y0..y1 {
+                let row = &bytes[(y * size[0] + x0) * channels..(y * size[0] + x1) * channels];
+                pixels.extend(row.chunks_exact(channels).map(color));
+            }
+            let uv = |x: usize, y: usize| {
+                pos2(
+                    (x - x0) as f32 / (x1 - x0) as f32,
+                    (y - y0) as f32 / (y1 - y0) as f32,
+                )
+            };
+            tiles.push(Tile {
+                area: Rect::from_min_max(
+                    pos2(left as f32, top as f32),
+                    pos2(right as f32, bottom as f32),
+                ),
+                uv: Rect::from_min_max(uv(left, top), uv(right, bottom)),
+                pixels: ColorImage::new([x1 - x0, y1 - y0], pixels),
+            });
+        }
+    }
+    Decoded {
+        size,
+        see_through: channels == 4 && bytes.chunks_exact(4).any(|pixel| pixel[3] < 255),
+        tiles,
+    }
+}
+
+impl Decoded {
+    pub fn upload(self, ctx: &Context) -> Photo {
+        let options = TextureOptions {
+            mipmap_mode: Some(TextureFilter::Linear),
+            ..TextureOptions::LINEAR
+        };
+        Photo {
+            size: vec2(self.size[0] as f32, self.size[1] as f32),
+            see_through: self.see_through,
+            tiles: self
+                .tiles
+                .into_iter()
+                .map(|tile| Tile {
+                    area: tile.area,
+                    uv: tile.uv,
+                    pixels: ctx.load_texture("photo", tile.pixels, options),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl Photo {
+    /// `scale` is in points per photo pixel.
+    pub fn paint(&self, painter: &Painter, middle: Pos2, scale: f32, turns: u8) {
+        let place = |point: Pos2| {
+            let mut from_middle = (point.to_vec2() - self.size / 2.0) * scale;
+            for _ in 0..turns {
+                from_middle = vec2(-from_middle.y, from_middle.x);
+            }
+            middle + from_middle
+        };
+        if self.see_through {
+            // Dark drawings on a see-through background would vanish on black.
+            let whole = Rect::from_two_pos(place(Pos2::ZERO), place(self.size.to_pos2()));
+            painter.rect_filled(whole, 0.0, Color32::from_gray(200));
+        }
+        for tile in &self.tiles {
+            let corners = |rect: Rect| {
+                [
+                    rect.left_top(),
+                    rect.right_top(),
+                    rect.right_bottom(),
+                    rect.left_bottom(),
+                ]
+            };
+            let mut mesh = Mesh::with_texture(tile.pixels.id());
+            mesh.vertices = corners(tile.area)
+                .into_iter()
+                .zip(corners(tile.uv))
+                .map(|(point, uv)| Vertex {
+                    pos: place(point),
+                    uv,
+                    color: Color32::WHITE,
+                })
+                .collect();
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            painter.add(Shape::mesh(mesh));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_tiles_cover_the_photo_once() {
+        let image = image::RgbImage::from_fn(10, 7, |x, y| image::Rgb([x as u8, y as u8, 0]));
+        let photo = split(image.into(), 4);
+        assert_eq!(photo.tiles.len(), 6);
+        let covered: f32 = photo.tiles.iter().map(|tile| tile.area.area()).sum();
+        assert_eq!(covered, 70.0);
+        for tile in &photo.tiles {
+            // The first shown pixel of each tile is the one that belongs there.
+            let width = tile.pixels.width();
+            let x = (tile.uv.left() * width as f32).round() as usize;
+            let y = (tile.uv.top() * tile.pixels.height() as f32).round() as usize;
+            let color = tile.pixels.pixels()[y * width + x];
+            assert_eq!(
+                [color.r(), color.g()],
+                [tile.area.left() as u8, tile.area.top() as u8]
+            );
+        }
+    }
+}

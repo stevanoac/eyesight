@@ -60,6 +60,16 @@ Drawing through OpenGL probably means HDR is converted to normal brightness and 
 
 Known traps: photos that are stored sideways (EXIF), images larger than the graphics card's texture limit, and a slow image finishing after you have already moved on.
 
+**Result, 27 December 2026: everything above is built.** Checked by pressing its buttons and keys from a script, with generated files.
+
+- A 12 MP photo appears 0.22 to 0.39 s after launch. The first launch after a build takes longer.
+- mpv only starts for files that need it. A photo the `image` crate can't read is tried with mpv too, so a wrong extension is no problem.
+- Zooming a photo and a video of the same picture gives the same result to within a pixel.
+- On a 60 Hz monitor, the 600 fps clip shows about 40 different frames a second, not 60. Step 0 did the same there. Redrawing on every refresh did not help.
+- Photos ignore their built-in color profile, so photos in Display P3 (many phones) look slightly dull.
+- Animated WebP and PNG show only their first picture.
+- Not tested: dropping a file on the window, the mouse wheel by hand, sound by ear, and real HDR footage.
+
 ### 2. Everyday use
 
 - An installer, and Eyesight in the "Open with" list. Windows only lets the user choose the default app, so the installer can't do it.
