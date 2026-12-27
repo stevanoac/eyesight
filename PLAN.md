@@ -1,0 +1,122 @@
+# Plan
+
+Eyelight opens an image or a video at once, lets you zoom into either one the same way, and gets out of the way. Editing comes later and stays small.
+
+Do one step at a time. Each step ends with something that works.
+
+## How it is built
+
+| Part | Choice | Why |
+|---|---|---|
+| Window and controls | `eframe` (egui, OpenGL) | Native, with no web view to start. Drawing and cropping tools fit it well later. |
+| Video and sound | libmpv, through `libmpv2` | Plays nearly everything VLC does, with subtitles, audio tracks and hardware decoding. |
+| Images | `image` | Gives us the pixels, which editing needs. |
+| Other image types (HEIC, AVIF) and GIFs | libmpv | Already there, so no extra decoder. Step 0 checks that it really works. |
+| Sending to Swipe | `ureq` | Small, and streams large files from disk. |
+| Exporting video | `ffmpeg.exe`, run as its own program | A crash or a slow export can't take the viewer down. |
+
+A web view (Tauri, as in Clipline) was the other option. I expect it to open more slowly, and its own player lacks many formats, so mpv would have to be placed behind it anyway.
+
+Videos zoom with mpv's own `video-zoom` and `video-pan`, so they stay sharp. Images zoom in our own view. Both use the same mouse and keys.
+
+## Steps
+
+### 0. Prove the risky part
+
+A bare window that plays a video through mpv with one egui button on top. Try it with:
+
+- an HDR HEVC video from a phone, a 600 fps gameplay clip, an MKV with subtitles, a GIF, a HEIC and an AVIF
+- resizing, full screen, and moving between monitors with different scaling
+
+Write down the time from launch to first picture. The goal is under half a second for a normal photo.
+
+Drawing through OpenGL probably means HDR is converted to normal brightness and not sent to an HDR screen as it is. Check whether that looks good enough.
+
+**If this fails:** let mpv draw in a child window of its own, with the controls in a separate window above it.
+
+### 1. The viewer
+
+- Open by double-click, drag and drop, or a file dialog
+- Previous and next file in the folder, in the order Explorer uses for names
+- Zoom toward the pointer, drag to pan, fit to window, actual size, turn, full screen
+- Video: play, pause, seek, volume, mute, speed, single frames, loop, audio and subtitle tracks
+- Delete to the Recycle Bin
+- A clear message for a broken or unsupported file, with next and previous still working
+
+Known traps: photos that are stored sideways (EXIF), images larger than the graphics card's texture limit, and a slow image finishing after you have already moved on.
+
+### 2. Everyday use
+
+- An installer, and Eyelight in the "Open with" list. Windows only lets the user choose the default app, so the installer can't do it.
+- Opening a second file reuses the open window
+- Remembers window size and volume
+
+After this step it can replace VLC and Photos day to day.
+
+### 3. Send to Swipe
+
+See below.
+
+### 4. Editing photos
+
+Crop, turn, blur an area, draw, and erase what was drawn, all with undo. Saving makes a copy by default. Overwriting the original is a separate choice, and writes a temporary file first so a crash can't ruin the photo.
+
+Removing an object from a photo and filling the gap is a different, much larger feature. It is not in this plan.
+
+### 5. Editing videos
+
+Trim and crop, one clip at a time. A trim can be instant but land slightly off, or exact but re-encoded, so the app offers both. A crop always re-encodes.
+
+No timeline. That is what Clipline is for.
+
+## Send to Swipe
+
+Swipe is a self-hosted library with folders, tags and names, and no login. Eyelight talks to its existing HTTP API. The button only shows once a Swipe address is filled in under settings.
+
+### What the user sees
+
+1. Press "Send to Swipe". Eyelight fetches the library and checks for the file.
+2. **Not there yet:** a panel with name, folder (with "New folder") and tags. The name starts as the file name, and the folder as the last one used. Then Save.
+3. **Already there:** the panel shows the saved item, with its name and folder, and asks: "Replace" or "Save a copy".
+4. A progress bar for large files, with Cancel.
+
+### What counts as already there
+
+| Case | How it is found | What Replace does |
+|---|---|---|
+| The very same file | Same size in the library, then the bytes are compared | Keeps the file, updates name, folder and tags |
+| A file sent earlier and edited since | Eyelight remembers which Swipe item each file became | Puts the new file in the old item's place |
+
+A matching name alone does not count. Names like "image" or "screenshot" would match unrelated items. A resized or re-compressed copy is not recognised either.
+
+### Calls
+
+| Need | Call | In Swipe today? |
+|---|---|---|
+| Folders, tags, sizes | `GET /api/library` | Yes |
+| Compare bytes, only for items of the same size | `GET /uploads/{filename}` | Yes |
+| Save | `POST /api/upload?name=&folder_id=&skip_duplicate=true` | Yes |
+| Save a copy | The same, without `skip_duplicate` | Yes |
+| Name, folder, tags | `PATCH /api/items` | Yes |
+| New folder | `POST /api/folders` | Yes |
+| Replace the file of an item | `PUT /api/items/{id}/file` | **No, has to be added** |
+
+The new call streams the upload the way `/api/upload` does. It stores the file under a new name, so browsers don't show the old one from their cache, and clears the thumbnail and dimensions. The item keeps its id, tags, notes and folder. The old file becomes an item in Swipe's trash, so a wrong Replace can be undone.
+
+### Things to get right
+
+- Swipe takes JPG, PNG, GIF, WebP, AVIF, MP4, M4V, WebM and MOV. For anything else, such as MKV or HEIC, say so before the panel opens.
+- If the upload works but setting the tags fails, retry only the tags. Uploading again would make a duplicate.
+- If the item was deleted or trashed in Swipe since, treat the file as new.
+- If Swipe can't be reached, say so and keep what was typed.
+- Swipe makes missing thumbnails when its page is open in a browser, so a new item may have none until then.
+
+## Look
+
+Same family as the other apps: plain words, sentence case, no text under 13 px, no gradients, glows, badges or cards. The picture fills the window. Controls fade when the mouse rests, but stay reachable by keyboard. Respect reduced motion.
+
+## Before it goes public
+
+- Choose a license. mpv is GPL by default. LGPL builds exist, but the FFmpeg inside also counts. Check the exact files that ship.
+- Search the name "Eyelight" for trademarks. So far only GitHub, crates.io and winget were checked.
+- Read through the whole git history for private details.
