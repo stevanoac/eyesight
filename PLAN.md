@@ -34,6 +34,21 @@ Drawing through OpenGL probably means HDR is converted to normal brightness and 
 
 **If this fails:** let mpv draw in a child window of its own, with the controls in a separate window above it.
 
+**Result, 27 December 2026: it works, so the child window is not needed.** Tested with generated clips on an RTX 3080. `tools/probe.ps1` runs the measurements again.
+
+| Test | Result |
+|---|---|
+| 4K HDR HEVC, 60 fps | 59.8 fps drawn, decoded by the graphics card |
+| 600 fps, 1080p | Plays at normal speed, 359 fps drawn. The rest is skipped. |
+| MKV with AC3 sound and subtitles | Plays, subtitles show |
+| GIF, AVIF, HEIC in tiles, 20,000 x 12,000 JPG | All open |
+| 60 resizes in 2 seconds, full screen, pause | Fine, longest pause between frames 66 ms |
+| Launch to first picture, 12 MP photo | 0.48 to 0.63 s, but about 2 s for the first launch of a new build |
+
+- The start is just over the goal. About 0.25 s is the window, 0.1 s mpv, and 0.25 s loading and drawing. In step 1, photos should appear before mpv starts.
+- The button covers the subtitles. Move them up while the controls show.
+- Not tested: how real HDR footage looks, monitors with different scaling, other graphics cards, and `video-zoom`.
+
 ### 1. The viewer
 
 - Open by double-click, drag and drop, or a file dialog
