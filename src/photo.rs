@@ -140,13 +140,17 @@ fn split(image: DynamicImage, tile: usize) -> Decoded {
 }
 
 impl Decoded {
+    pub fn size(&self) -> Vec2 {
+        vec2(self.size[0] as f32, self.size[1] as f32)
+    }
+
     pub fn upload(self, ctx: &Context) -> Photo {
         let options = TextureOptions {
             mipmap_mode: Some(TextureFilter::Linear),
             ..TextureOptions::LINEAR
         };
         Photo {
-            size: vec2(self.size[0] as f32, self.size[1] as f32),
+            size: self.size(),
             see_through: self.see_through,
             tiles: self
                 .tiles

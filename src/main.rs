@@ -2,6 +2,7 @@
 
 mod controls;
 mod files;
+mod frame;
 mod handoff;
 mod look;
 mod panel;
@@ -114,6 +115,9 @@ struct Eyesight {
     /// Since when `current` is loading. Until then `shown` is still the last file.
     loading: Option<Instant>,
     number: u64,
+    fitted: Option<frame::Fitted>,
+    /// Whether the title bar is wanted.
+    title_bar: bool,
 
     view: View,
     /// The zoom, position and turn mpv was last told.
@@ -157,6 +161,8 @@ impl Eyesight {
             shown: Shown::Start,
             loading: None,
             number: 0,
+            fitted: None,
+            title_bar: false,
             view: View::default(),
             sent_view: (0.0, Vec2::ZERO, 0),
             sent_subtitles: 100,
@@ -172,6 +178,9 @@ impl Eyesight {
             app.post.list(&path);
             // main() already started decoding it if it is a photo.
             app.begin(&cc.egui_ctx, path);
+            if !app.settings.maximized {
+                app.open_in_shape(&cc.egui_ctx);
+            }
         }
         app
     }
@@ -236,6 +245,7 @@ impl Eyesight {
     /// Opens a file from outside the current folder.
     fn visit(&mut self, ctx: &egui::Context, path: PathBuf) {
         self.files.clear();
+        self.fitted = None;
         self.post.list(&path);
         self.open(ctx, path);
     }
@@ -509,6 +519,8 @@ impl Eyesight {
     }
 
     fn remember_window(&mut self, ctx: &egui::Context) {
+        // A window that has the shape of a picture is not for the next start.
+        let own_size = self.fitted.is_none() && self.current.is_none();
         ctx.input(|input| {
             let window = input.viewport();
             let is = |flag: Option<bool>| flag.unwrap_or(false);
@@ -516,7 +528,9 @@ impl Eyesight {
                 return;
             }
             self.settings.maximized = is(window.maximized);
-            if let (false, Some(inside)) = (self.settings.maximized, window.inner_rect) {
+            if let (true, false, Some(inside)) =
+                (own_size, self.settings.maximized, window.inner_rect)
+            {
                 self.settings.size = inside.size().into();
             }
         });
@@ -657,6 +671,7 @@ impl eframe::App for Eyesight {
             .as_ref()
             .is_some_and(|state| !state.still && !self.is_gif());
         let whole = size.map_or(1.0, |size| view::whole(size, window, enlarge));
+        self.fit_window(&ctx, size, enlarge);
         self.keys(&ctx, playing.as_ref(), whole);
         // A GIF counts as a picture here, like in the other controls.
         self.mouse(ui, enlarge, whole);
@@ -668,7 +683,8 @@ impl eframe::App for Eyesight {
         }
 
         self.picture(ui);
-        self.show_controls(ui, playing.as_ref(), size.map(|_| whole));
+        let title_bar = self.show_frame(&ctx);
+        self.show_controls(ui, playing.as_ref(), size.map(|_| whole), title_bar);
 
         self.show_panel(&ctx);
 
@@ -720,7 +736,8 @@ fn main() -> eframe::Result {
     let mut window = egui::ViewportBuilder::default()
         .with_inner_size(settings.size)
         .with_maximized(settings.maximized)
-        .with_min_inner_size([640.0, 360.0]);
+        .with_min_inner_size(frame::LEAST)
+        .with_decorations(false);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../design/kit/png/app-icon-64.png"))
     {

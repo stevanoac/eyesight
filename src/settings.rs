@@ -56,7 +56,7 @@ impl Settings {
                 .ok()
                 .filter(|number| number.is_finite());
             match (name, number) {
-                ("width", Some(width)) => settings.size[0] = width.clamp(640.0, 16_000.0) as f32,
+                ("width", Some(width)) => settings.size[0] = width.clamp(384.0, 16_000.0) as f32,
                 ("height", Some(height)) => settings.size[1] = height.clamp(360.0, 16_000.0) as f32,
                 ("volume", Some(volume)) => settings.volume = volume.clamp(0.0, 100.0),
                 ("swipe", _) => settings.swipe = value.into(),

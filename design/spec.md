@@ -50,7 +50,9 @@ One scale: **4, 8, 12, 16, 24, 32, 48.** Nothing in between.
 | Thing | Size |
 |---|---|
 | Button, field | 40 high |
-| Icon | 16 |
+| Icon | 16, or 10 in the title bar, where the glyphs fill their whole square |
+| Title bar | 40 high, over the picture |
+| Edge to resize by | 8, inside the window |
 | Menu item | 32 high, in a menu 240 wide. Long names are cut off with … |
 | Bar | at most 880 wide |
 | Panel | 360 wide |
@@ -92,7 +94,7 @@ Buttons, fields and menu items 8, notices 8, menus 12, bar 16. An outer corner i
 
 | What | Time |
 |---|---|
-| Bar, notices | 150 ms fade. The bar also rises 8 px |
+| Bar, title bar, notices | 150 ms fade. The bars also move 8 px |
 | Panel | 200 ms fade and 16 px slide. It closes at once |
 | Sun on the start screen | 400 ms |
 
@@ -103,14 +105,26 @@ All slow down toward the end. When Windows has animation effects turned off, eve
 | Room for the picture | What changes |
 |---|---|
 | 912 and wider | Every control is in the bar |
-| Narrower | For a video, turn, loop, speed, tracks and delete move into the More menu. A photo has fewer buttons, which always fit |
-| Less than 540 | The bar hides. Only while sending from a small window |
+| Narrower | For a video, turn, loop, speed, tracks and delete move into the More menu |
+| Less than 540 | For a video or GIF, the zoom moves there too, and the volume slider hides. Scrolling still changes the volume |
+| Less than 440 | For a photo, turn and delete move into the More menu |
+| Less than 368 | The bar hides. Only while sending from a small window |
 
 From 1000 px wide, the panel stands beside the picture, which moves over to stay whole. Below that, it covers the right side.
 
+The window is at least 384 x 360.
+
+## The window
+
+- There is no Windows title bar. Ours appears when the pointer is within 64 px of the top, and not in full screen.
+- A window opens in the shape of its picture, at actual size or shrunk to 90% of the screen, so there are no black bars. The middle of the window stays where it was.
+- A new window waits up to 0.7 seconds for its picture before it appears, so it doesn't jump into shape.
+- The next file and turning change the shape again. After resizing by hand, the window stays as it is until a file is opened from elsewhere.
+- A picture smaller than the smallest window, or much longer than it is wide, still gets black around it.
+
 ## Behavior
 
-- Everything works by keyboard. Tab follows the order on screen, and the tip with the shortcut also shows on focus.
+- Everything works by keyboard. Tab follows the order on screen, and the tip with the shortcut also shows on focus. Tab skips the title bar, because Windows has shortcuts for it, such as Alt+F4.
 - An open panel has the mouse and the keyboard, so the bar hides. While a file is sent, the bar works again.
 - Enter in a field presses the main button, but never Replace, which has to be pressed itself.
 - When a panel or menu closes, focus goes back to where it was.

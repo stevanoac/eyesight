@@ -16,7 +16,11 @@ use crate::{
 const REST: f32 = 2.0;
 const BAR: f32 = 880.0;
 /// With less room than this, the bar would not fit.
-const LEAST: f32 = 540.0;
+const LEAST: f32 = 368.0;
+/// Below this, a video has no room for the volume slider and the zoom.
+const ROOMY: f32 = 540.0;
+/// A photo has room for all of its buttons from here.
+const PHOTO: f32 = 440.0;
 const ZOOM: f32 = 56.0;
 /// How much wider the space between groups is than the space between buttons.
 const GROUP: f32 = S12 - S4;
@@ -68,13 +72,20 @@ impl Eyesight {
         });
     }
 
-    pub fn show_controls(&mut self, ui: &mut Ui, playing: Option<&State>, whole: Option<f32>) {
+    /// `title_bar` says how far the title bar is in.
+    pub fn show_controls(
+        &mut self,
+        ui: &mut Ui,
+        playing: Option<&State>,
+        whole: Option<f32>,
+        title_bar: f32,
+    ) {
         let ctx = ui.ctx().clone();
         if matches!(self.shown, Shown::Start) && self.loading.is_none() {
             self.start_screen(ui);
         }
         let room = self.room(&ctx);
-        self.show_notice(&ctx, room);
+        self.show_notice(&ctx, room.with_min_y(room.top() + title_bar * CONTROL));
         // Its buttons don't work while the panel has the keyboard and the mouse.
         let blocked = self.panel.is_some() && !self.is_sending();
         if self.current.is_none() || blocked || room.width() < LEAST {
@@ -124,8 +135,16 @@ impl Eyesight {
         }
 
         let bottom = room.bottom() - S16 + (1.0 - shown) * S8;
-        // The few buttons of a photo always fit.
-        let wide = video.is_none() || room.width() >= BAR + 2.0 * S16;
+        let moves = playing.is_some_and(|state| !state.still);
+        let roomy = !moves || room.width() >= ROOMY;
+        let wide = room.width()
+            >= if video.is_some() {
+                BAR + 2.0 * S16
+            } else if moves {
+                ROOMY
+            } else {
+                PHOTO
+            };
         let area = egui::Area::new(Id::unique("controls"))
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos2(room.center().x, bottom))
@@ -139,7 +158,7 @@ impl Eyesight {
                         }
                     }
                     ui.horizontal(|ui| {
-                        self.left_buttons(ui, playing, video, wide);
+                        self.left_buttons(ui, playing, video, (wide, roomy));
                         let send = whole.is_some() && !self.settings.swipe.is_empty();
                         if video.is_some() {
                             // The buttons of the right side, and the spaces between them.
@@ -147,14 +166,14 @@ impl Eyesight {
                             let buttons =
                                 2 + [turn, send, wide].map(usize::from).iter().sum::<usize>();
                             let mut width = buttons as f32 * (CONTROL + S4) - S4 + GROUP;
-                            if whole.is_some() {
+                            if whole.is_some() && roomy {
                                 width += ZOOM + S4 + GROUP;
                             }
                             ui.add_space(ui.available_width() - width);
                         } else {
                             ui.add_space(GROUP);
                         }
-                        self.right_buttons(ui, (whole, video), (send, wide, full));
+                        self.right_buttons(ui, (whole, video), (send, wide, roomy, full));
                     });
                 });
             });
@@ -219,7 +238,7 @@ impl Eyesight {
         ui: &mut Ui,
         playing: Option<&State>,
         video: Option<&State>,
-        wide: bool,
+        (wide, roomy): (bool, bool),
     ) {
         let ctx = ui.ctx().clone();
         let keys = if video.is_some() {
@@ -261,11 +280,13 @@ impl Eyesight {
         {
             player.command(&["cycle", "mute"]);
         }
-        let mut volume = self.settings.volume;
-        let response = look::slider(ui, &mut volume, 100.0, 96.0, "Volume", false);
-        look::tip(&response, "Volume", "Scroll, Up, Down");
-        if response.changed() {
-            self.set_volume(volume.round());
+        if roomy {
+            let mut volume = self.settings.volume;
+            let response = look::slider(ui, &mut volume, 100.0, 96.0, "Volume", false);
+            look::tip(&response, "Volume", "Scroll, Up, Down");
+            if response.changed() {
+                self.set_volume(volume.round());
+            }
         }
 
         if !wide {
@@ -314,22 +335,14 @@ impl Eyesight {
         &mut self,
         ui: &mut Ui,
         (whole, video): (Option<f32>, Option<&State>),
-        (send, wide, full): (bool, bool, bool),
+        (send, wide, roomy, full): (bool, bool, bool, bool),
     ) {
         let ctx = ui.ctx().clone();
-        if let Some(whole) = whole {
+        if let Some(whole) = whole.filter(|_| roomy) {
             let zoom = format!("{:.0}%", self.view.zoom(whole) * 100.0);
-            let (label, keys) = if self.view.is_whole() {
-                ("Actual size", "1")
-            } else {
-                ("Fit to window", "0")
-            };
+            let (label, keys) = zoom_label(self.view.is_whole());
             if look::text_button(ui, zoom, ZOOM, label, keys) {
-                if self.view.is_whole() {
-                    self.view.zoom_to(1.0, Vec2::ZERO, whole);
-                } else {
-                    self.view.show_whole();
-                }
+                self.toggle_zoom(whole);
             }
             if wide && look::icon_button(ui, icon::TURN, "Turn", "R") {
                 self.view.turn();
@@ -345,7 +358,7 @@ impl Eyesight {
         ui.add_space(GROUP);
         look::more_button(ui, |ui| {
             if !wide {
-                self.folded(ui, whole.is_some(), video);
+                self.folded(ui, (whole, roomy), video);
             }
             if look::item(ui, "Open a file…", "Ctrl+O") {
                 self.pick();
@@ -370,8 +383,16 @@ impl Eyesight {
         }
     }
 
+    fn toggle_zoom(&mut self, whole: f32) {
+        if self.view.is_whole() {
+            self.view.zoom_to(1.0, Vec2::ZERO, whole);
+        } else {
+            self.view.show_whole();
+        }
+    }
+
     /// What doesn't fit in the bar of a narrow window.
-    fn folded(&mut self, ui: &mut Ui, picture: bool, video: Option<&State>) {
+    fn folded(&mut self, ui: &mut Ui, (whole, roomy): (Option<f32>, bool), video: Option<&State>) {
         if let Some(state) = video {
             look::submenu(ui, "Speed", |ui| self.speeds(ui, state));
             for (sound, label) in [(true, "Audio"), (false, "Subtitles")] {
@@ -384,7 +405,13 @@ impl Eyesight {
                 self.toggle_loop();
             }
         }
-        if picture && look::item(ui, "Turn", "R") {
+        if let Some(whole) = whole.filter(|_| !roomy) {
+            let (label, keys) = zoom_label(self.view.is_whole());
+            if look::item(ui, label, keys) {
+                self.toggle_zoom(whole);
+            }
+        }
+        if whole.is_some() && look::item(ui, "Turn", "R") {
             self.view.turn();
         }
         look::separator(ui);
@@ -504,6 +531,14 @@ fn landscape(ui: &Ui, window: Rect, sun: f32) {
         .circle_filled(top + vec2(-2.9, low) * size, size, look::LIGHT_SUN);
     ridge(0.74, 0.36, Color32::from_rgb(0x1C, 0x66, 0x54));
     ridge(0.95, 0.62, Color32::from_rgb(0x0B, 0x38, 0x2D));
+}
+
+fn zoom_label(whole: bool) -> (&'static str, &'static str) {
+    if whole {
+        ("Actual size", "1")
+    } else {
+        ("Fit to window", "0")
+    }
 }
 
 /// Whether there is anything to choose. Subtitles can always be turned off.

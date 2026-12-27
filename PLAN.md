@@ -116,6 +116,18 @@ Redo every screen after one [design spec](design/spec.md), with Apple's guidelin
 - Checked in screenshots from 640x360 to 1280x720, and by sending a file with only the keyboard.
 - Not tested: a real drag onto the start screen, Windows with animations off, Windows 10 fonts, a screen reader, and other screen scaling.
 
+### 3.6. The window
+
+Replace the Windows title bar with a hidden one, and open the window in the shape of the picture.
+
+**Result, 27 December 2026: built.** How it behaves is in the [design spec](design/spec.md).
+
+- Dragging the title bar moves the window, double-clicking it maximizes, and every edge resizes.
+- Photos in portrait make a narrow window, so the bar got a smaller layout.
+- Eyesight only remembers the window size of the start screen, because pictures decide their own.
+- Hovering over Maximize no longer shows the snap layouts of Windows 11.
+- Tested with simulated mouse messages, not a real mouse. Not tested: snapping, and screens with different scaling.
+
 ### 4. Editing photos
 
 Crop, turn, blur an area, draw, and erase what was drawn, all with undo. Saving makes a copy by default. Overwriting the original is a separate choice, and writes a temporary file first so a crash can't ruin the photo.

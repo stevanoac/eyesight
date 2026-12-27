@@ -54,4 +54,4 @@ If Swipe already has the file, or an earlier version you sent from here, you cho
 | Delete | Move the file to the Recycle Bin |
 | Ctrl+O | Open a file |
 
-Tab reaches every button.
+Tab reaches every button in the bar. The title bar appears when the mouse is near the top of the window.

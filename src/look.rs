@@ -4,8 +4,8 @@ use std::{fs, ptr};
 
 use eframe::egui::{
     self, Atom, Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily,
-    FontId, Frame, Margin, Response, RichText, Slider, Stroke, StrokeKind, TextStyle, Ui, Vec2,
-    WidgetInfo,
+    FontId, Frame, Margin, Response, RichText, Sense, Slider, Stroke, StrokeKind, TextStyle, Ui,
+    Vec2, WidgetInfo,
     containers::menu::{MenuButton, SubMenuButton},
     epaint::text::{FontTweak, VariationCoords},
     pos2,
@@ -62,6 +62,10 @@ pub mod icon {
     pub const WINDOW: &str = "\u{E73F}";
     pub const SEND: &str = "\u{E724}";
     pub const MORE: &str = "\u{E712}";
+    pub const MINIMIZE: &str = "\u{E921}";
+    pub const MAXIMIZE: &str = "\u{E922}";
+    pub const RESTORE: &str = "\u{E923}";
+    pub const CLOSE: &str = "\u{E8BB}";
     pub const DOWN: &str = "\u{E70D}";
     pub const ERROR: &str = "\u{E783}";
 }
@@ -258,6 +262,17 @@ fn glyph(glyph: &str) -> RichText {
 /// A button that only shows an icon, so it always has a tip with its name and shortcut.
 pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, keys: &str) -> bool {
     let response = ui.add(Button::new(glyph(icon)).min_size(Vec2::splat(CONTROL)));
+    finish(ui, &response, label, keys)
+}
+
+/// Tab skips these, because Windows has its own shortcuts for them.
+pub fn window_button(ui: &mut Ui, icon: &str, label: &str, keys: &str) -> bool {
+    // These glyphs fill their whole square, so they are drawn smaller.
+    let glyph = RichText::new(icon).font(FontId::new(10.0, icons()));
+    let button = Button::new(glyph)
+        .sense(Sense::CLICK)
+        .min_size(Vec2::splat(CONTROL));
+    let response = ui.add(button);
     finish(ui, &response, label, keys)
 }
 
