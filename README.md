@@ -36,7 +36,16 @@ If Swipe already has the file, or an earlier version you sent from here, you cho
 
 ## Editing photos
 
-Press E, or the pencil in the bar. Drag the frame to crop, pick a fixed shape such as 16:9, or turn the photo. Saving makes a copy next to the original, such as `photo (edited).jpg`. Overwriting the original is in the More menu (…).
+Press E, or the pencil in the bar, and pick a tool:
+
+- **Crop (C):** drag the frame, pick a fixed shape such as 16:9, or turn the photo.
+- **Blur (B):** drag a box over what should be hidden. Choose Blur or Pixelate, and how strong. To hide a name or a number, use a high amount, because short text can sometimes be guessed from a faint blur.
+- **Pen (P):** draw in six colors and any size.
+- **Text (T):** click and type. Drag to move it, double-click to change it.
+
+Click anything you added to choose it. Then you can move it, change its color, size or amount, or press Delete. Scroll to zoom, and drag with the right mouse button to move the photo.
+
+Saving makes a copy next to the original, such as `photo (edited).jpg`. Overwriting the original is in the More menu (…).
 
 - The copy keeps the date, camera and location. The small previews that cameras hide in a photo are removed, because they would still show what was cut off.
 - HEIC, AVIF and other types that Eyesight can only read are saved as JPG, or PNG when see-through. HDR ones can't be edited.
@@ -68,11 +77,14 @@ While editing:
 
 | Key | Does |
 |---|---|
-| Arrows | Move the frame |
-| Shift + arrows | Move its right or lower side |
+| C, B, P, T | Crop, blur, pen, text |
+| Arrows | Move the crop frame, or what you chose |
+| Shift + arrows | Move the right or lower side of the crop frame |
+| Delete | Remove what you chose |
 | R | Turn |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+S | Save a copy |
-| E or Esc | Stop editing |
+| Esc | Let go of what you chose, then stop editing |
+| E | Stop editing |
 
 Tab reaches every button in the bar. The title bar appears when the mouse is near the top of the window.

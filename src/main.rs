@@ -6,6 +6,7 @@ mod files;
 mod frame;
 mod handoff;
 mod look;
+mod marks;
 mod panel;
 mod photo;
 mod player;
@@ -13,6 +14,7 @@ mod probe;
 mod save;
 mod settings;
 mod swipe;
+mod tools;
 mod view;
 
 use std::{
@@ -31,6 +33,7 @@ use eframe::{
     },
     egui_glow,
 };
+use image::RgbaImage;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use edit::{Editing, Leave};
@@ -58,6 +61,8 @@ enum Mail {
     /// Of the opening with this number: a photo that mpv wrote to a file, and that file.
     StandIn(u64, Option<Decoded>, PathBuf),
     Edited(Result<PathBuf, String>),
+    /// Of the opening with this number, to blur parts of.
+    Pixels(u64, RgbaImage),
 }
 
 #[derive(Clone)]
@@ -332,6 +337,7 @@ impl Eyesight {
                 Mail::Sent(progress, how, sent) => self.sent(&progress, how, sent),
                 Mail::StandIn(number, photo, path) => self.edit_stand_in(ctx, number, photo, path),
                 Mail::Edited(saved) => self.edited(ctx, saved),
+                Mail::Pixels(number, pixels) => self.edit_pixels(number, pixels),
             }
         }
     }
@@ -701,7 +707,7 @@ impl eframe::App for Eyesight {
         }
 
         self.picture(ui);
-        self.crop_frame(ui, whole);
+        self.edit_picture(ui, whole);
         let title_bar = self.show_frame(&ctx);
         self.show_controls(ui, playing.as_ref(), size.map(|_| whole), title_bar);
 

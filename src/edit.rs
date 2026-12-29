@@ -1,4 +1,4 @@
-//! Editing a photo: the crop frame, turning, undo, and the bar for them.
+//! Editing a photo: the crop frame, turning, undo, saving, and the bar. The other tools are in tools.rs.
 
 use std::path::PathBuf;
 
@@ -10,10 +10,12 @@ use eframe::egui::{
 use crate::{
     Eyesight, Mail, Shown,
     look::{self, CONTROL, S4, S8, S12, S16, S24, icon},
+    marks::Mark,
     panel::{Panel, Question},
     photo,
     player::State,
     save::{self, Job},
+    tools::{Marking, Tool},
     turned,
 };
 
@@ -25,13 +27,14 @@ const LEAST: f32 = 48.0;
 const ROOMY: f32 = 640.0;
 
 /// What is done to the photo so far. The photo itself stays as it is until it is saved.
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Edits {
-    turns: u8,
+#[derive(Clone, PartialEq, Debug)]
+pub struct Edits {
+    pub turns: u8,
     /// In pixels of the photo as it is turned.
     crop: Rect,
     /// The sides the frame has to keep, such as 16 and 9.
     shape: Option<Vec2>,
+    pub marks: Vec<Mark>,
 }
 
 /// What the user wants to do next, once nothing would be lost.
@@ -44,15 +47,16 @@ pub enum Leave {
 
 pub struct Editing {
     /// Of the photo, not turned.
-    size: Vec2,
-    now: Edits,
+    pub size: Vec2,
+    pub now: Edits,
     history: Vec<Edits>,
-    at: usize,
+    pub at: usize,
+    pub marking: Marking,
     /// The pixels of a photo that only mpv could read. Deleted at the end.
-    stand_in: Option<PathBuf>,
+    pub stand_in: Option<PathBuf>,
     /// The side or corner that is being dragged, and the frame before that.
     grip: Option<(Vec2, Rect)>,
-    saving: bool,
+    pub saving: bool,
     /// What to do once it is saved.
     then: Option<Leave>,
 }
@@ -66,17 +70,19 @@ impl Drop for Editing {
 }
 
 impl Editing {
-    fn new(size: Vec2, turns: u8, stand_in: Option<PathBuf>) -> Self {
+    pub fn new(size: Vec2, turns: u8, stand_in: Option<PathBuf>) -> Self {
         let now = Edits {
             turns,
             crop: Rect::from_min_size(Pos2::ZERO, turned(size, turns)),
             shape: None,
+            marks: Vec::new(),
         };
         Self {
             size,
+            history: vec![now.clone()],
             now,
-            history: vec![now],
             at: 0,
+            marking: Marking::default(),
             stand_in,
             grip: None,
             saving: false,
@@ -90,15 +96,15 @@ impl Editing {
     }
 
     /// Makes what changed since the last time one step for undo.
-    fn commit(&mut self) {
+    pub fn commit(&mut self) {
         if self.now != self.history[self.at] {
             self.at += 1;
             self.history.truncate(self.at);
-            self.history.push(self.now);
+            self.history.push(self.now.clone());
         }
     }
 
-    fn can_undo(&self) -> bool {
+    pub fn can_undo(&self) -> bool {
         self.at > 0
     }
 
@@ -106,29 +112,32 @@ impl Editing {
         self.at + 1 < self.history.len()
     }
 
-    fn undo(&mut self) {
+    pub fn undo(&mut self) {
+        self.finish();
         self.at = self.at.saturating_sub(1);
-        self.now = self.history[self.at];
+        self.now = self.history[self.at].clone();
         self.grip = None;
+        self.after_undo();
     }
 
     fn redo(&mut self) {
+        self.finish();
         self.at = (self.at + 1).min(self.history.len() - 1);
-        self.now = self.history[self.at];
+        self.now = self.history[self.at].clone();
         self.grip = None;
+        self.after_undo();
     }
 
     fn turn(&mut self) {
         let height = self.whole().height();
         let crop = self.now.crop;
-        self.now = Edits {
-            turns: (self.now.turns + 1) % 4,
-            crop: Rect::from_min_max(
-                pos2(height - crop.bottom(), crop.left()),
-                pos2(height - crop.top(), crop.right()),
-            ),
-            shape: self.now.shape.map(Vec2::yx),
-        };
+        self.finish();
+        self.now.turns = (self.now.turns + 1) % 4;
+        self.now.crop = Rect::from_min_max(
+            pos2(height - crop.bottom(), crop.left()),
+            pos2(height - crop.top(), crop.right()),
+        );
+        self.now.shape = self.now.shape.map(Vec2::yx);
         self.grip = None;
         self.commit();
     }
@@ -154,13 +163,20 @@ impl Editing {
 
     /// Whether the photo looks different from the file.
     fn differs(&self) -> bool {
-        self.now.turns != 0 || self.now.crop != self.whole()
+        self.now.turns != 0 || self.now.crop != self.whole() || !self.now.marks.is_empty()
     }
 }
 
 /// The frame after dragging `grip` by `by`. A grip of (-1, 0) is the left side, (1, 1) the lower
 /// right corner, and (0, 0) all of it.
-fn drag(crop: Rect, grip: Vec2, by: Vec2, shape: Option<Vec2>, whole: Rect, least: f32) -> Rect {
+pub fn drag(
+    crop: Rect,
+    grip: Vec2,
+    by: Vec2,
+    shape: Option<Vec2>,
+    whole: Rect,
+    least: f32,
+) -> Rect {
     if grip == Vec2::ZERO {
         let corner = (crop.min + by).clamp(whole.min, whole.max - crop.size());
         return Rect::from_min_size(corner.round(), crop.size());
@@ -211,11 +227,11 @@ fn drag(crop: Rect, grip: Vec2, by: Vec2, shape: Option<Vec2>, whole: Rect, leas
 }
 
 /// Which side or corner of the frame a point is at, or (0, 0) inside it.
-fn grip_at(at: Pos2, frame: Rect) -> Vec2 {
+pub fn grip_at(at: Pos2, frame: Rect, reach: f32) -> Vec2 {
     let side = |at: f32, from: f32, to: f32| {
-        if at < from + REACH {
+        if at < from + reach {
             -1.0
-        } else if at > to - REACH {
+        } else if at > to - reach {
             1.0
         } else {
             0.0
@@ -227,7 +243,7 @@ fn grip_at(at: Pos2, frame: Rect) -> Vec2 {
     )
 }
 
-fn cursor(grip: Vec2) -> CursorIcon {
+pub fn cursor(grip: Vec2) -> CursorIcon {
     match (grip.x as i8, grip.y as i8) {
         (0, 0) => CursorIcon::Move,
         (0, _) => CursorIcon::ResizeVertical,
@@ -237,7 +253,8 @@ fn cursor(grip: Vec2) -> CursorIcon {
     }
 }
 
-fn paint_frame(ui: &Ui, picture: Rect, frame: Rect, thirds: bool) {
+/// The handles are only there while they work.
+fn paint_frame(ui: &Ui, picture: Rect, frame: Rect, handles: bool, thirds: bool) {
     let painter = ui.painter();
     for part in [
         picture.with_max_y(frame.top()),
@@ -263,6 +280,9 @@ fn paint_frame(ui: &Ui, picture: Rect, frame: Rect, thirds: bool) {
     };
     thin(frame.expand(1.0), dark);
     thin(frame, look::TEXT);
+    if !handles {
+        return;
+    }
     let length = S16.min(frame.size().min_elem() / 2.0);
     for (corner, inward) in [
         (frame.left_top(), vec2(1.0, 1.0)),
@@ -296,7 +316,7 @@ fn shapes(photo: Vec2) -> [(&'static str, Option<Vec2>); 7] {
 
 /// The part that stays free of the bars and the edges, so every handle can be reached.
 pub fn stage(window: Rect) -> Rect {
-    let bar = S16 + CONTROL + 2.0 * S8;
+    let bar = S16 + 2.0 * CONTROL + S4 + 2.0 * S8;
     Rect::from_min_max(
         window.min + vec2(S24, CONTROL + S16),
         window.max - vec2(S24, bar + S16),
@@ -428,6 +448,10 @@ impl Eyesight {
         let (Some(editing), Some(original)) = (&mut self.editing, self.current.clone()) else {
             return;
         };
+        editing.finish();
+        if let Some(ctx) = self.post.ctx.get() {
+            editing.update_looks(ctx);
+        }
         if editing.saving || !editing.differs() {
             return;
         }
@@ -441,6 +465,7 @@ impl Eyesight {
             crop: editing.now.crop,
             size: editing.whole().size(),
             overwrite,
+            marks: editing.stamped(),
         };
         self.post.work(move || Some(Mail::Edited(save::save(&job))));
     }
@@ -502,6 +527,10 @@ impl Eyesight {
             else {
                 break;
             };
+            if editing.marking.is_typing() && !(modifiers.command && key == Key::S) {
+                // It is for the text. Escape takes the keyboard away from it, which ends the typing.
+                continue;
+            }
             if modifiers.command {
                 match key {
                     Key::Z if modifiers.shift => editing.redo(),
@@ -522,7 +551,8 @@ impl Eyesight {
             };
             match key {
                 _ if way != Vec2::ZERO => {
-                    if !focused {
+                    let by = way * (editing.whole().size().max_elem() / 100.0).round().max(1.0);
+                    if !focused && !editing.nudge(by) && editing.marking.tool == Tool::Crop {
                         // Moves the frame, or with Shift its right or lower side.
                         let grip = if modifiers.shift {
                             way.abs()
@@ -530,7 +560,6 @@ impl Eyesight {
                             Vec2::ZERO
                         };
                         let photo = editing.whole();
-                        let by = way * (photo.size().max_elem() / 100.0).round().max(1.0);
                         let Edits { crop, shape, .. } = editing.now;
                         editing.now.crop = drag(crop, grip, by, shape, photo, 1.0);
                         editing.commit();
@@ -545,11 +574,21 @@ impl Eyesight {
                     self.view.zoom_to(zoom, Vec2::ZERO, whole);
                 }
                 _ if repeat => {}
+                Key::Delete | Key::Backspace => {
+                    editing.delete_chosen();
+                }
+                Key::C => editing.use_tool(Tool::Crop),
+                Key::B => editing.use_tool(Tool::Blur),
+                Key::P => editing.use_tool(Tool::Pen),
+                Key::T => editing.use_tool(Tool::Text),
                 Key::Num0 => self.view.show_whole(),
                 Key::Num1 => self.view.zoom_to(1.0, Vec2::ZERO, whole),
                 Key::R => editing.turn(),
                 Key::F => ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full)),
                 Key::E => self.leave_or_ask(ctx, Leave::Stop),
+                Key::Escape if !focused && !popup && editing.marking.chosen.is_some() => {
+                    editing.marking.chosen = None;
+                }
                 Key::Escape if !focused && !popup => self.leave_or_ask(ctx, Leave::Stop),
                 _ => {}
             }
@@ -572,7 +611,8 @@ impl Eyesight {
             let place = |point: Pos2| middle + (point - photo.center()) * scale;
             Rect::from_min_max(place(rect.min), place(rect.max))
         };
-        if !blocked && !editing.saving {
+        let cropping = editing.marking.tool == Tool::Crop;
+        if cropping && !blocked && !editing.saving {
             let frame = to_screen(editing.now.crop);
             let response = ui.interact(
                 frame.expand(REACH),
@@ -583,7 +623,7 @@ impl Eyesight {
             let at = ui.input(|input| input.pointer.press_origin().or(input.pointer.hover_pos()));
             let grip = match editing.grip {
                 Some((grip, _)) => Some(grip),
-                None => at.map(|at| grip_at(at, frame)),
+                None => at.map(|at| grip_at(at, frame, REACH)),
             };
             // A frame around the whole photo can't be moved, so that drags the photo.
             if grip == Some(Vec2::ZERO) && editing.now.crop == photo {
@@ -609,7 +649,16 @@ impl Eyesight {
             }
         }
         let frame = to_screen(editing.now.crop);
-        paint_frame(ui, to_screen(photo), frame, editing.grip.is_some());
+        // A frame around everything says nothing while another tool is in use.
+        if cropping || editing.now.crop != photo {
+            paint_frame(
+                ui,
+                to_screen(photo),
+                frame,
+                cropping,
+                editing.grip.is_some(),
+            );
+        }
     }
 
     pub fn edit_bar(&mut self, ctx: &Context, room: Rect) {
@@ -632,6 +681,10 @@ impl Eyesight {
                         ui.add_sized(vec2(96.0, CONTROL), egui::Label::new("Saving…"));
                         return;
                     }
+                    ui.horizontal(|ui| match editing.marking.tool {
+                        Tool::Crop => crop_options(ui, editing, roomy),
+                        _ => editing.mark_options(ui, roomy),
+                    });
                     ui.horizontal(|ui| {
                         edit_buttons(ui, editing, roomy);
                         ui.add_space(S12 - S4);
@@ -649,6 +702,11 @@ impl Eyesight {
                                 ask_overwrite = look::item(ui, "Overwrite the original…", "");
                             });
                             if !roomy {
+                                ui.add_enabled_ui(editing.can_redo(), |ui| {
+                                    if look::item(ui, "Redo", "Ctrl+Y") {
+                                        editing.redo();
+                                    }
+                                });
                                 cancel = look::item(ui, "Cancel", "Esc");
                             }
                         });
@@ -672,12 +730,22 @@ fn edit_buttons(ui: &mut Ui, editing: &mut Editing, roomy: bool) {
             editing.undo();
         }
     });
-    ui.add_enabled_ui(editing.can_redo(), |ui| {
-        if look::icon_button(ui, icon::REDO, "Redo", "Ctrl+Y") {
-            editing.redo();
-        }
-    });
+    if roomy {
+        ui.add_enabled_ui(editing.can_redo(), |ui| {
+            if look::icon_button(ui, icon::REDO, "Redo", "Ctrl+Y") {
+                editing.redo();
+            }
+        });
+    }
     ui.add_space(S12 - S4);
+    for (tool, icon, label, keys) in Tool::ALL {
+        if look::switch_button(ui, icon, label, keys, editing.marking.tool == tool) {
+            editing.use_tool(tool);
+        }
+    }
+}
+
+fn crop_options(ui: &mut Ui, editing: &mut Editing, roomy: bool) {
     let photo = editing.whole().size();
     let shapes = shapes(photo);
     let chosen = shapes
@@ -765,7 +833,7 @@ mod tests {
         editing.now.crop = rect(0.0, 0.0, 160.0, 90.0);
         editing.now.shape = Some(vec2(16.0, 9.0));
         editing.commit();
-        let before = editing.now;
+        let before = editing.now.clone();
         editing.turn();
         // The upper left corner is now the upper right one.
         assert_eq!(editing.now.crop, rect(210.0, 0.0, 90.0, 160.0));

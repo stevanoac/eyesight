@@ -70,13 +70,43 @@ pub fn read(path: &Path) -> Result<Read, ImageError> {
     })
 }
 
-pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
+/// The pixels in the colors of the screen.
+pub fn pixels(path: &Path) -> Result<DynamicImage, ImageError> {
     let Read { image, profile, .. } = read(path)?;
-    let image = match profile {
+    Ok(match profile {
         Some(profile) => to_screen_colors(image, &profile),
         None => image,
+    })
+}
+
+pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
+    Ok(split(pixels(path)?, TILE))
+}
+
+/// Something to paint over a photo, without the gray that see-through photos get behind them.
+pub fn overlay(image: RgbaImage) -> Decoded {
+    Decoded {
+        see_through: false,
+        ..split(image.into(), TILE)
+    }
+}
+
+/// How the photo writes down a color that looks like this on the screen.
+pub fn from_screen_color(color: [u8; 3], profile: Option<&[u8]>) -> [u8; 3] {
+    let convert = || {
+        let to = ColorProfile::new_from_slice(profile?).ok()?;
+        if to.color_space != DataColorSpace::Rgb {
+            return None;
+        }
+        let mut converted = [0; 3];
+        let options = TransformOptions::default();
+        ColorProfile::new_srgb()
+            .create_transform_8bit(Layout::Rgb, &to, Layout::Rgb, options)
+            .and_then(|transform| transform.transform(&color, &mut converted))
+            .ok()?;
+        Some(converted)
     };
-    Ok(split(image, TILE))
+    convert().unwrap_or(color)
 }
 
 /// Whether there is more than the one picture we show.
@@ -257,6 +287,11 @@ mod tests {
         // A colored pixel gets stronger, gray stays gray.
         assert!(shown[(0, 0)][0] > 205 && shown[(0, 0)][2] < 45, "{shown:?}");
         assert!(shown[(1, 0)].0.iter().all(|part| part.abs_diff(128) <= 1));
+        // And back.
+        let red = from_screen_color([255, 59, 48], Some(&profile));
+        let shown = to_screen_colors(RgbImage::from_pixel(1, 1, image::Rgb(red)).into(), &profile);
+        let shown = shown.into_rgb8()[(0, 0)].0;
+        assert!(red != [255, 59, 48] && shown[0] >= 253 && shown[1].abs_diff(59) <= 3);
         assert_eq!(
             to_screen_colors(image.clone().into(), b"junk").into_rgb8(),
             image

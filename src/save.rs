@@ -4,6 +4,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, BufReader, Cursor, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use eframe::egui::{Rect, Vec2, vec2};
@@ -16,7 +17,11 @@ use image::{
 };
 use moxcms::{ColorProfile, DataColorSpace};
 
-use crate::{files, photo};
+use crate::{
+    files,
+    marks::{self, Mark, Stamp},
+    photo, turned,
+};
 
 /// High enough that saving again doesn't show.
 const QUALITY: u8 = 95;
@@ -33,6 +38,8 @@ pub struct Job {
     /// The size the turned photo has on screen.
     pub size: Vec2,
     pub overwrite: bool,
+    /// With the pixels of each text.
+    pub marks: Vec<(Mark, Option<Arc<Stamp>>)>,
 }
 
 /// Other types would lose something, such as the other pages of a TIFF.
@@ -44,15 +51,17 @@ pub fn can_overwrite(path: &Path) -> bool {
 pub fn save(job: &Job) -> Result<PathBuf, String> {
     let source = job.stand_in.as_deref().unwrap_or(&job.original);
     let read = photo::read(source).map_err(|error| error.to_string())?;
-    let image = match job.turns {
-        1 => read.image.rotate90(),
-        2 => read.image.rotate180(),
-        3 => read.image.rotate270(),
-        _ => read.image,
-    };
-    if vec2(image.width() as f32, image.height() as f32) != job.size {
+    let size = vec2(read.image.width() as f32, read.image.height() as f32);
+    if turned(size, job.turns) != job.size {
         return Err("the photo has changed since you opened it".into());
     }
+    let image = marks::apply(read.image, &job.marks, read.profile.as_deref());
+    let image = match job.turns {
+        1 => image.rotate90(),
+        2 => image.rotate180(),
+        3 => image.rotate270(),
+        _ => image,
+    };
     let crop = job.crop;
     let [x, y, width, height] =
         [crop.left(), crop.top(), crop.width(), crop.height()].map(|side| side.round() as u32);
@@ -337,6 +346,7 @@ mod tests {
             crop: Rect::from_min_size(pos2(24.0, 4.0), vec2(16.0, 10.0)),
             size: vec2(40.0, 20.0),
             overwrite: false,
+            marks: Vec::new(),
         };
         let copy = save(&job).unwrap();
         assert_eq!(copy, folder.join("a (edited).jpg"));
@@ -400,6 +410,7 @@ mod tests {
                 crop: Rect::from_min_size(Pos2::ZERO, vec2(4.0, 6.0)),
                 size: vec2(8.0, 6.0),
                 overwrite: false,
+                marks: Vec::new(),
             })
             .unwrap();
             let read = photo::read(&copy).unwrap();

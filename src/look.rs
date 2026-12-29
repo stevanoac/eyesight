@@ -4,8 +4,8 @@ use std::{fs, ptr};
 
 use eframe::egui::{
     self, Atom, Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily,
-    FontId, Frame, Margin, Response, RichText, Sense, Slider, Stroke, StrokeKind, TextStyle, Ui,
-    Vec2, WidgetInfo,
+    FontId, Frame, Margin, RectAlign, Response, RichText, Sense, Slider, Stroke, StrokeKind,
+    TextStyle, Ui, Vec2, WidgetInfo,
     containers::menu::{MenuButton, SubMenuButton},
     epaint::text::{FontTweak, VariationCoords},
     pos2,
@@ -70,6 +70,10 @@ pub mod icon {
     pub const UNDO: &str = "\u{E7A7}";
     pub const REDO: &str = "\u{E7A6}";
     pub const SAVE: &str = "\u{E74E}";
+    pub const CROP: &str = "\u{E7A8}";
+    pub const BLUR: &str = "\u{EB42}";
+    pub const PEN: &str = "\u{EE56}";
+    pub const TEXT: &str = "\u{E8D2}";
     pub const DOWN: &str = "\u{E70D}";
     pub const ERROR: &str = "\u{E783}";
 }
@@ -240,14 +244,23 @@ pub fn tip(response: &Response, label: &str, keys: &str) {
         .ctx
         .memory(|memory| memory.area_rect(response.layer_id.id));
     let gap = bar.map_or(S8, |bar| response.rect.top() - bar.top() + S8);
+    // The bar at the bottom can have a second row under this one.
+    let align = if response.rect.top() > response.ctx.content_rect().center().y {
+        RectAlign::TOP
+    } else {
+        RectAlign::BOTTOM
+    };
     if response.has_focus() && !response.hovered() {
         egui::Popup::from_response(response)
+            .align(align)
             .id(response.id.with("focus tip"))
             .kind(egui::PopupKind::Tooltip)
             .gap(gap)
             .show(show);
     } else {
-        egui::Tooltip::for_enabled(response).gap(gap).show(show);
+        let mut tip = egui::Tooltip::for_enabled(response).gap(gap);
+        tip.popup = tip.popup.align(align);
+        tip.show(show);
     }
 }
 
@@ -289,6 +302,33 @@ pub fn switch_button(ui: &mut Ui, icon: &str, label: &str, keys: &str, on: bool)
     }
     let clicked = finish(ui, &response, label, keys);
     response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, label));
+    clicked
+}
+
+/// One of a few choices that are all in the bar.
+pub fn option_button(ui: &mut Ui, text: &str, on: bool) -> bool {
+    let response = ui.add(Button::new(text).min_size(Vec2::splat(CONTROL)));
+    if on {
+        let place = response.rect.center_bottom() - vec2(0.0, S4);
+        ui.painter().circle_filled(place, 2.0, LIGHT_SUN);
+    }
+    ring(ui, &response, 0.0);
+    response.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, text));
+    response.clicked()
+}
+
+pub fn color_button(ui: &mut Ui, color: Color32, label: &str, on: bool) -> bool {
+    let response = ui.add(Button::new("").min_size(Vec2::splat(CONTROL)));
+    let place = response.rect.center();
+    // The line shows black on the dark bar.
+    ui.painter()
+        .circle(place, S8, color, Stroke::new(1.0, EDGE));
+    if on {
+        ui.painter()
+            .circle_stroke(place, S12, Stroke::new(2.0, TEXT));
+    }
+    let clicked = finish(ui, &response, label, "");
+    response.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, label));
     clicked
 }
 

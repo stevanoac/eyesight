@@ -132,8 +132,8 @@ Replace the Windows title bar with a hidden one, and open the window in the shap
 The bar turns into editing tools (E). Nothing touches the file until it is saved. Each part ends with something to try:
 
 1. **Crop, turn, undo and saving.** Crop freely or in a fixed shape. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+S saves a copy next to the original. Overwriting the original is a separate choice, and writes a temporary file first so a crash can't ruin the photo. Leaving unsaved edits asks first, and so does closing during an upload to Swipe.
-2. **Blur.** A box over a face or some text, strong enough to hide what is under it.
-3. **Draw and text.** A pen and text in a few colors and sizes. Clicking a drawing, a text or a blur box selects it, and Delete removes it. That is why there is no eraser.
+2. **Blur.** A box over a face or some text, as Blur or Pixelate, with a slider for the amount.
+3. **Draw and text.** Built together with blur. A pen and text in a few colors and sizes. Clicking a drawing, a text or a blur box selects it, and Delete removes it. That is why there is no eraser.
 
 - The copy keeps the date, camera and location of the photo.
 - HEIC and AVIF can be shown but not written, so those are saved as JPG or PNG. GIFs can't be edited.
@@ -145,6 +145,14 @@ The bar turns into editing tools (E). Nothing touches the file until it is saved
 - HEIC and AVIF photos keep the wide colors of phones. mpv leaves the color profile out, so Eyesight takes it from the file. HDR photos can't be edited.
 - When the original is locked by another program, overwriting fails with a message and the original stays as it was.
 - Tested with simulated mouse messages, not a real mouse, and with AVIF files made for the test. Not tested: a HEIC from a real phone.
+
+**Result of parts 2 and 3, 29 December 2026: built.**
+
+- The screen and the saved file use the same pixels, so a copy looks like it did while editing.
+- Blur first averages an area to a few large pixels, so what was there is gone from the copy and can't be sharpened back. At a low amount, those pixels are small and text can stay readable.
+- The colors of drawings are right in photos with the wide colors of phones too.
+- Photos with 16 bits per color are saved with 8 when something is added to them. Text taller than 600 pixels is a little soft.
+- Tested with simulated mouse messages, not a real mouse or a pen tablet.
 
 Editing videos was step 5. It was dropped on 29 December 2026: Eyesight stays a viewer, and it would need a video encoder.
 

@@ -107,7 +107,7 @@ All slow down toward the end. When Windows has animation effects turned off, eve
 | 912 and wider | Every control is in the bar |
 | Narrower | For a video, turn, loop, speed, tracks and delete move into the More menu |
 | Less than 540 | For a video or GIF, the zoom moves there too, and the volume slider hides. Scrolling still changes the volume |
-| Less than 640 | While editing, Save a copy is an icon, Cancel moves into the More menu, and the size hides |
+| Less than 640 | While editing, Save a copy is an icon, the colors become a menu, Redo and Cancel move into the More menu, and the size and labels hide |
 | Less than 484 | For a photo, turn, edit and delete move into the More menu |
 | Less than 368 | The bar hides. Only while sending from a small window |
 
@@ -125,9 +125,14 @@ The window is at least 384 x 360.
 
 ## Editing
 
-- The bar turns into the editing tools and stays. The picture shrinks to leave 24 px at the sides, 56 above and 88 below, so every handle can be reached.
+- The bar turns into the editing tools and stays. The picture shrinks to leave 24 px at the sides, 56 above and 132 below, so every handle can be reached.
 - What will be cut off is 63% black. The frame is Text with a dark line on both sides, so it shows on any photo. Thirds only show while dragging.
 - A side or corner can be grabbed within 16 px. The frame is never smaller than 48 px on screen.
+- The bar has two rows. The lower one never changes: undo, the tools, and saving. The upper one belongs to the tool in use.
+- Added things are chosen with a click in any tool, and get a thin frame with a dark line on both sides. Escape lets go, and only then leaves editing.
+- A slider changes what is chosen, and what is added next. Letting go of it is one step for undo.
+- Colors: Red `#FF3B30`, Yellow `#FFCC00`, Green `#34C759`, Blue `#0A84FF`, White, Black. These are for the photo, never for the controls. Text is semibold with a thin black edge, or a white one around black.
+- Sizes and amounts follow the longest side of the photo, so 50% looks the same on every photo.
 - Save a copy is the main button. Overwrite is in the More menu and asks first.
 - Leaving with unsaved edits asks first. So does closing the window during an upload.
 
