@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controls;
+mod edit;
 mod files;
 mod frame;
 mod handoff;
@@ -9,6 +10,7 @@ mod panel;
 mod photo;
 mod player;
 mod probe;
+mod save;
 mod settings;
 mod swipe;
 mod view;
@@ -31,6 +33,7 @@ use eframe::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use edit::{Editing, Leave};
 use panel::Panel;
 use photo::{Decoded, Photo};
 use player::{GetProc, Player, State};
@@ -52,6 +55,9 @@ enum Mail {
     Notice(String),
     Checked(Arc<Progress>, Result<Check, String>),
     Sent(Arc<Progress>, How, Sent),
+    /// Of the opening with this number: a photo that mpv wrote to a file, and that file.
+    StandIn(u64, Option<Decoded>, PathBuf),
+    Edited(Result<PathBuf, String>),
 }
 
 #[derive(Clone)]
@@ -131,6 +137,9 @@ struct Eyesight {
     panel: Option<Panel>,
     /// What had the keyboard before the panel opened.
     before_panel: Option<Option<egui::Id>>,
+    editing: Option<Editing>,
+    /// The user has decided what happens to anything unfinished.
+    closing: bool,
     settings: Settings,
 }
 
@@ -172,6 +181,8 @@ impl Eyesight {
             controls: controls::Controls::default(),
             panel: None,
             before_panel: None,
+            editing: None,
+            closing: false,
             settings,
         };
         if let Some(path) = first {
@@ -197,6 +208,7 @@ impl Eyesight {
         self.number += 1;
         // It is about the last file.
         self.close_panel();
+        self.editing = None;
         self.loading = Some(Instant::now());
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         ctx.send_viewport_cmd(ViewportCommand::Title(format!("{name} - Eyesight")));
@@ -314,10 +326,12 @@ impl Eyesight {
                         self.step(ctx, forward);
                     }
                 }
-                Mail::Open(path) => self.visit(ctx, path),
+                Mail::Open(path) => self.leave_or_ask(ctx, Leave::Open(path)),
                 Mail::Notice(text) => self.notify(text),
                 Mail::Checked(progress, check) => self.checked(&progress, check),
                 Mail::Sent(progress, how, sent) => self.sent(&progress, how, sent),
+                Mail::StandIn(number, photo, path) => self.edit_stand_in(ctx, number, photo, path),
+                Mail::Edited(saved) => self.edited(ctx, saved),
             }
         }
     }
@@ -375,6 +389,9 @@ impl Eyesight {
                 self.close_panel();
             }
             return;
+        }
+        if self.editing.is_some() {
+            return self.edit_keys(ctx, whole);
         }
         let events = ctx.input(|input| input.events.clone());
         let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
@@ -469,6 +486,7 @@ impl Eyesight {
                 Key::M if video.is_some() => command(&["cycle", "mute"]),
                 Key::L if video.is_some() => self.toggle_loop(),
                 Key::S => self.open_send(),
+                Key::E => self.start_editing(playing),
                 Key::Delete => self.delete(ctx),
                 Key::F => ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!full)),
                 Key::Enter if self.current.is_none() && !focused => self.pick(),
@@ -654,7 +672,7 @@ impl eframe::App for Eyesight {
             )
         });
         if let Some(path) = dropped {
-            self.visit(&ctx, path);
+            self.leave_or_ask(&ctx, Leave::Open(path));
         } else if returned && let Some(current) = &self.current {
             // Files may have come and gone in the meantime.
             self.post.list(current);
@@ -683,10 +701,12 @@ impl eframe::App for Eyesight {
         }
 
         self.picture(ui);
+        self.crop_frame(ui, whole);
         let title_bar = self.show_frame(&ctx);
         self.show_controls(ui, playing.as_ref(), size.map(|_| whole), title_bar);
 
         self.show_panel(&ctx);
+        self.check_close(&ctx);
 
         self.remember_window(&ctx);
         if self.loading.is_some() {

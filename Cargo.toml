@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "tiff", "ico"] }
+kamadak-exif = "0.6.2"
 libmpv2 = "7.0.1"
 moxcms = "0.8.2"
 raw-window-handle = "0.6.2"

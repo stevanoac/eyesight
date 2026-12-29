@@ -3,6 +3,7 @@
 use std::{
     error::Error,
     ffi::{CStr, CString, c_void},
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         mpsc::{self, RecvTimeoutError, Sender},
@@ -74,6 +75,7 @@ enum Message {
     Load(String),
     Stop,
     Command(Vec<String>),
+    SavePicture(PathBuf, Box<dyn FnOnce(bool) + Send>),
 }
 
 pub struct Player {
@@ -101,6 +103,9 @@ impl Player {
                 "reset-on-next-file",
                 "pause,speed,video-zoom,video-pan-x,video-pan-y,video-rotate",
             )?;
+            // Photos to edit: the other converter shifts their colors, and 16 bits add an empty alpha channel.
+            init.set_option("sws-allow-zimg", "no")?;
+            init.set_option("screenshot-high-bit-depth", "no")?;
             // Otherwise mpv makes the whole window wait until each frame is due.
             init.set_option("video-timing-offset", 0.0)
         })?));
@@ -154,6 +159,18 @@ impl Player {
                             let command: Vec<&str> = command.iter().map(String::as_str).collect();
                             run(mpv, &command);
                         }
+                        Ok(Message::SavePicture(path, done)) => {
+                            let colors: Option<String> = get(mpv, "video-params/primaries");
+                            // shortcut: no file for HDR photos, until saving can keep their colors.
+                            if colors.as_deref() != Some("bt.2020") {
+                                // Without subtitles, and in the size of the file.
+                                run(
+                                    mpv,
+                                    &["screenshot-to-file", &path.to_string_lossy(), "video"],
+                                );
+                            }
+                            done(colors.as_deref() == Some("display-p3"));
+                        }
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
@@ -188,6 +205,14 @@ impl Player {
 
     pub fn set(&self, name: &str, value: impl ToString) {
         self.command(&["set", name, &value.to_string()]);
+    }
+
+    /// Writes the picture on screen to a file. `done` runs on mpv's thread, also when that failed.
+    /// The pixels as they are in the file. `done` hears whether they are in the wide colors of phones.
+    pub fn save_picture(&self, path: PathBuf, done: impl FnOnce(bool) + Send + 'static) {
+        let _ = self
+            .messages
+            .send(Message::SavePicture(path, Box::new(done)));
     }
 
     pub fn toggle_pause(&self) {

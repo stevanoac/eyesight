@@ -66,6 +66,10 @@ pub mod icon {
     pub const MAXIMIZE: &str = "\u{E922}";
     pub const RESTORE: &str = "\u{E923}";
     pub const CLOSE: &str = "\u{E8BB}";
+    pub const EDIT: &str = "\u{E70F}";
+    pub const UNDO: &str = "\u{E7A7}";
+    pub const REDO: &str = "\u{E7A6}";
+    pub const SAVE: &str = "\u{E74E}";
     pub const DOWN: &str = "\u{E70D}";
     pub const ERROR: &str = "\u{E783}";
 }

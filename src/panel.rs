@@ -12,7 +12,9 @@ use eframe::egui::{
 };
 
 use crate::{
-    Eyesight, Mail, Shown, files,
+    Eyesight, Mail, Shown,
+    edit::{self, Leave},
+    files,
     look::{self, CONTROL, S4, S8, S12, S16, S24, main_button, other_button},
     swipe::{self, Check, Folder, Found, How, Item, Job, Progress, Sent, Swipe},
 };
@@ -28,6 +30,14 @@ pub enum Panel {
         fresh: bool,
     },
     Send(Box<Sending>),
+    Ask(Question),
+}
+
+#[derive(Clone)]
+pub enum Question {
+    /// There are edits that are not saved.
+    Leave(Leave),
+    Overwrite,
 }
 
 #[derive(PartialEq)]
@@ -50,6 +60,8 @@ pub struct Sending {
     how: How,
     saved: Option<Item>,
     fresh: bool,
+    /// The window was closed during the upload.
+    closing: bool,
 
     name: String,
     folder: Option<i64>,
@@ -152,6 +164,7 @@ impl Eyesight {
             how: How::New,
             saved: None,
             fresh: true,
+            closing: false,
             folder: self.settings.swipe_folder,
             new_folder: None,
             tags: String::new(),
@@ -161,6 +174,17 @@ impl Eyesight {
 
     pub fn is_sending(&self) -> bool {
         matches!(&self.panel, Some(Panel::Send(sending)) if sending.stage == Stage::Busy)
+    }
+
+    /// Asks before closing the window stops an upload. Returns whether there is one.
+    pub fn warn_sending(&mut self) -> bool {
+        match &mut self.panel {
+            Some(Panel::Send(sending)) if sending.stage == Stage::Busy => {
+                sending.closing = true;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Does nothing while a file is on its way. That has a Cancel button of its own.
@@ -220,6 +244,7 @@ impl Eyesight {
             return;
         };
         sending.stage = Stage::Busy;
+        sending.closing = false;
         sending.error = None;
         sending.how = how;
         let same = sending.found.as_ref().filter(|found| found.same);
@@ -298,10 +323,15 @@ impl Eyesight {
     /// Where the picture goes. A panel only covers it when there is no room beside it.
     pub fn stage(&self, ctx: &egui::Context) -> Rect {
         let room = self.room(ctx);
-        if room.width() >= BESIDE {
+        let stage = if room.width() >= BESIDE {
             room
         } else {
             ctx.content_rect()
+        };
+        if self.editing.is_some() {
+            edit::stage(stage)
+        } else {
+            stage
         }
     }
 
@@ -326,6 +356,8 @@ impl Eyesight {
             }
             self.before_panel = Some(before);
         }
+        let name = self.current.as_deref().and_then(|path| path.file_name());
+        let name = name.unwrap_or_default().to_string_lossy().into_owned();
         let window = ctx.content_rect();
         let mut wish = Wish::Nothing;
         let area = egui::Area::new(Id::unique("panel"))
@@ -348,6 +380,7 @@ impl Eyesight {
                                 fresh,
                             } => address(ui, typed, error, fresh),
                             Panel::Send(sending) => sending_panel(ui, sending),
+                            Panel::Ask(question) => ask(ui, question, &name),
                         };
                     });
                 });
@@ -367,6 +400,16 @@ impl Eyesight {
                     sending.progress.stop.store(true, Ordering::Relaxed);
                     self.notify("Sending cancelled");
                 }
+            }
+            Wish::Save(overwrite, then) => {
+                self.panel = None;
+                self.save_edits(overwrite, then);
+            }
+            Wish::Leave(leave) => {
+                if let Some(Panel::Send(sending)) = self.panel.take() {
+                    sending.progress.stop.store(true, Ordering::Relaxed);
+                }
+                self.leave(ctx, leave);
             }
             Wish::Address(address) => {
                 self.settings.swipe = address;
@@ -388,6 +431,46 @@ enum Wish {
     Send(How),
     Cancel,
     Address(String),
+    /// Whether to overwrite the original, and what to do then.
+    Save(bool, Option<Leave>),
+    Leave(Leave),
+}
+
+fn ask(ui: &mut Ui, question: &Question, name: &str) -> Wish {
+    let (title, text) = match question {
+        Question::Leave(_) => (
+            "Save your changes?",
+            format!("Your changes to {name} are not saved yet."),
+        ),
+        Question::Overwrite => (
+            "Overwrite the original?",
+            format!("The old version of {name} will be gone for good. A copy leaves it as it is."),
+        ),
+    };
+    ui.label(RichText::new(title).font(look::title()));
+    ui.add_space(S16);
+    ui.label(text);
+    buttons(ui, |ui| {
+        let copy = main_button(ui, "Save a copy", true);
+        match question {
+            Question::Leave(leave) if copy => return Wish::Save(false, Some(leave.clone())),
+            Question::Leave(leave) => {
+                if other_button(ui, "Discard", true) {
+                    return Wish::Leave(leave.clone());
+                }
+            }
+            Question::Overwrite if copy => return Wish::Save(false, None),
+            Question::Overwrite => {
+                if other_button(ui, "Overwrite", true) {
+                    return Wish::Save(true, None);
+                }
+            }
+        }
+        if other_button(ui, "Keep editing", true) {
+            return Wish::Close;
+        }
+        Wish::Nothing
+    })
 }
 
 fn address(
@@ -483,6 +566,21 @@ fn sending_panel(ui: &mut Ui, sending: &mut Sending) -> Wish {
         look::error(ui, error);
     }
     if busy {
+        if sending.closing {
+            ui.add_space(S16);
+            ui.label("Closing Eyesight now stops sending this file.");
+            let (mut stay, mut close) = (false, false);
+            buttons(ui, |ui| {
+                stay = main_button(ui, "Keep sending", true);
+                close = other_button(ui, "Close anyway", true);
+            });
+            sending.closing = !stay;
+            return if close {
+                Wish::Leave(Leave::Close)
+            } else {
+                Wish::Nothing
+            };
+        }
         return show_progress(ui, &sending.progress);
     }
 

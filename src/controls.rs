@@ -20,7 +20,7 @@ const LEAST: f32 = 368.0;
 /// Below this, a video has no room for the volume slider and the zoom.
 const ROOMY: f32 = 540.0;
 /// A photo has room for all of its buttons from here.
-const PHOTO: f32 = 440.0;
+const PHOTO: f32 = 484.0;
 const ZOOM: f32 = 56.0;
 /// How much wider the space between groups is than the space between buttons.
 const GROUP: f32 = S12 - S4;
@@ -90,6 +90,10 @@ impl Eyesight {
         let blocked = self.panel.is_some() && !self.is_sending();
         if self.current.is_none() || blocked || room.width() < LEAST {
             self.lift_subtitles(0.0);
+            return;
+        }
+        if self.editing.is_some() {
+            self.edit_bar(&ctx, room);
             return;
         }
 
@@ -173,7 +177,7 @@ impl Eyesight {
                         } else {
                             ui.add_space(GROUP);
                         }
-                        self.right_buttons(ui, (whole, video), (send, wide, roomy, full));
+                        self.right_buttons(ui, (whole, playing, video), (send, wide, roomy, full));
                     });
                 });
             });
@@ -334,7 +338,7 @@ impl Eyesight {
     fn right_buttons(
         &mut self,
         ui: &mut Ui,
-        (whole, video): (Option<f32>, Option<&State>),
+        (whole, playing, video): (Option<f32>, Option<&State>, Option<&State>),
         (send, wide, roomy, full): (bool, bool, bool, bool),
     ) {
         let ctx = ui.ctx().clone();
@@ -347,6 +351,9 @@ impl Eyesight {
             if wide && look::icon_button(ui, icon::TURN, "Turn", "R") {
                 self.view.turn();
             }
+            if wide && self.can_edit(playing) && look::icon_button(ui, icon::EDIT, "Edit", "E") {
+                self.start_editing(playing);
+            }
             ui.add_space(GROUP);
         }
         if send && look::icon_button(ui, icon::SEND, "Send to Swipe", "S") {
@@ -358,7 +365,7 @@ impl Eyesight {
         ui.add_space(GROUP);
         look::more_button(ui, |ui| {
             if !wide {
-                self.folded(ui, (whole, roomy), video);
+                self.folded(ui, (whole, roomy), playing, video);
             }
             if look::item(ui, "Open a file…", "Ctrl+O") {
                 self.pick();
@@ -392,7 +399,13 @@ impl Eyesight {
     }
 
     /// What doesn't fit in the bar of a narrow window.
-    fn folded(&mut self, ui: &mut Ui, (whole, roomy): (Option<f32>, bool), video: Option<&State>) {
+    fn folded(
+        &mut self,
+        ui: &mut Ui,
+        (whole, roomy): (Option<f32>, bool),
+        playing: Option<&State>,
+        video: Option<&State>,
+    ) {
         if let Some(state) = video {
             look::submenu(ui, "Speed", |ui| self.speeds(ui, state));
             for (sound, label) in [(true, "Audio"), (false, "Subtitles")] {
@@ -413,6 +426,9 @@ impl Eyesight {
         }
         if whole.is_some() && look::item(ui, "Turn", "R") {
             self.view.turn();
+        }
+        if self.can_edit(playing) && look::item(ui, "Edit", "E") {
+            self.start_editing(playing);
         }
         look::separator(ui);
     }

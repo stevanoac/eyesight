@@ -107,7 +107,8 @@ All slow down toward the end. When Windows has animation effects turned off, eve
 | 912 and wider | Every control is in the bar |
 | Narrower | For a video, turn, loop, speed, tracks and delete move into the More menu |
 | Less than 540 | For a video or GIF, the zoom moves there too, and the volume slider hides. Scrolling still changes the volume |
-| Less than 440 | For a photo, turn and delete move into the More menu |
+| Less than 640 | While editing, Save a copy is an icon, Cancel moves into the More menu, and the size hides |
+| Less than 484 | For a photo, turn, edit and delete move into the More menu |
 | Less than 368 | The bar hides. Only while sending from a small window |
 
 From 1000 px wide, the panel stands beside the picture, which moves over to stay whole. Below that, it covers the right side.
@@ -121,6 +122,14 @@ The window is at least 384 x 360.
 - A new window waits up to 0.7 seconds for its picture before it appears, so it doesn't jump into shape.
 - The next file and turning change the shape again. After resizing by hand, the window stays as it is until a file is opened from elsewhere.
 - A picture smaller than the smallest window, or much longer than it is wide, still gets black around it.
+
+## Editing
+
+- The bar turns into the editing tools and stays. The picture shrinks to leave 24 px at the sides, 56 above and 88 below, so every handle can be reached.
+- What will be cut off is 63% black. The frame is Text with a dark line on both sides, so it shows on any photo. Thirds only show while dragging.
+- A side or corner can be grabbed within 16 px. The frame is never smaller than 48 px on screen.
+- Save a copy is the main button. Overwrite is in the More menu and asks first.
+- Leaving with unsaved edits asks first. So does closing the window during an upload.
 
 ## Behavior
 

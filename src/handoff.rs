@@ -143,7 +143,9 @@ unsafe extern "system" fn receive(
         let bytes =
             unsafe { std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize) };
         let path: Vec<u16> = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
             .collect();
         post.send(Mail::Open(PathBuf::from(OsString::from_wide(&path))));

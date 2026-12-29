@@ -13,7 +13,6 @@ Do one step at a time. Each step ends with something that works.
 | Images | `image` | Gives us the pixels, which editing needs. |
 | Other image types (HEIC, AVIF) and GIFs | libmpv | Already there, so no extra decoder. Step 0 checks that it really works. |
 | Sending to Swipe | `ureq` | Small, and streams large files from disk. |
-| Exporting video | `ffmpeg.exe`, run as its own program | A crash or a slow export can't take the viewer down. |
 
 A web view (Tauri) was the other option. I expect it to open more slowly, and its own player lacks many formats, so mpv would have to be placed behind it anyway.
 
@@ -130,15 +129,24 @@ Replace the Windows title bar with a hidden one, and open the window in the shap
 
 ### 4. Editing photos
 
-Crop, turn, blur an area, draw, and erase what was drawn, all with undo. Saving makes a copy by default. Overwriting the original is a separate choice, and writes a temporary file first so a crash can't ruin the photo.
+The bar turns into editing tools (E). Nothing touches the file until it is saved. Each part ends with something to try:
 
-Removing an object from a photo and filling the gap is a different, much larger feature. It is not in this plan.
+1. **Crop, turn, undo and saving.** Crop freely or in a fixed shape. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+S saves a copy next to the original. Overwriting the original is a separate choice, and writes a temporary file first so a crash can't ruin the photo. Leaving unsaved edits asks first, and so does closing during an upload to Swipe.
+2. **Blur.** A box over a face or some text, strong enough to hide what is under it.
+3. **Draw and text.** A pen and text in a few colors and sizes. Clicking a drawing, a text or a blur box selects it, and Delete removes it. That is why there is no eraser.
 
-### 5. Editing videos
+- The copy keeps the date, camera and location of the photo.
+- HEIC and AVIF can be shown but not written, so those are saved as JPG or PNG. GIFs can't be edited.
+- Removing an object and filling the gap is a different, much larger feature. It is not in this plan.
 
-Trim and crop, one clip at a time. A trim can be instant but land slightly off, or exact but re-encoded, so the app offers both. A crop always re-encodes.
+**Result of part 1, 29 December 2026: built.**
 
-No timeline. This stays a viewer with quick fixes, not a full video editor.
+- A 6000 x 4000 photo is saved in 0.7 seconds.
+- HEIC and AVIF photos keep the wide colors of phones. mpv leaves the color profile out, so Eyesight takes it from the file. HDR photos can't be edited.
+- When the original is locked by another program, overwriting fails with a message and the original stays as it was.
+- Tested with simulated mouse messages, not a real mouse, and with AVIF files made for the test. Not tested: a HEIC from a real phone.
+
+Editing videos was step 5. It was dropped on 29 December 2026: Eyesight stays a viewer, and it would need a video encoder.
 
 ## Send to Swipe
 

@@ -1,13 +1,14 @@
 //! Photos, decoded to pixels and drawn by us.
 
-use std::path::Path;
+use std::{fs::File, io::BufReader, path::Path};
 
 use eframe::egui::{
     Color32, ColorImage, Context, Mesh, Painter, Pos2, Rect, Shape, TextureFilter, TextureHandle,
     TextureOptions, Vec2, epaint::Vertex, pos2, vec2,
 };
 use image::{
-    DynamicImage, ImageDecoder, ImageError, ImageReader, RgbImage, RgbaImage,
+    DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, RgbImage, RgbaImage,
+    codecs::{png::PngDecoder, webp::WebPDecoder},
     error::{LimitError, LimitErrorKind},
 };
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
@@ -37,10 +38,20 @@ pub struct Photo {
     tiles: Vec<Tile<TextureHandle>>,
 }
 
-pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
+/// A photo as it is in the file, but the right way up.
+pub struct Read {
+    pub image: DynamicImage,
+    pub format: Option<ImageFormat>,
+    pub profile: Option<Vec<u8>>,
+    /// Date, camera, place and so on (EXIF).
+    pub details: Option<Vec<u8>>,
+}
+
+pub fn read(path: &Path) -> Result<Read, ImageError> {
     let mut reader = ImageReader::open(path)?.with_guessed_format()?;
     // The size is checked below instead, because the usual limit is too low for large photos.
     reader.no_limits();
+    let format = reader.format();
     let mut decoder = reader.into_decoder()?;
     if decoder.total_bytes() > MOST_BYTES {
         let kind = LimitErrorKind::InsufficientMemory;
@@ -48,12 +59,40 @@ pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
     }
     let orientation = decoder.orientation()?;
     let profile = decoder.icc_profile().ok().flatten();
+    let details = decoder.exif_metadata().ok().flatten();
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
-    if let Some(profile) = profile {
-        image = to_screen_colors(image, &profile);
-    }
+    Ok(Read {
+        image,
+        format,
+        profile,
+        details,
+    })
+}
+
+pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
+    let Read { image, profile, .. } = read(path)?;
+    let image = match profile {
+        Some(profile) => to_screen_colors(image, &profile),
+        None => image,
+    };
     Ok(split(image, TILE))
+}
+
+/// Whether there is more than the one picture we show.
+pub fn moves(path: &Path) -> bool {
+    let reader = ImageReader::open(path).and_then(ImageReader::with_guessed_format);
+    let format = reader.ok().and_then(|reader| reader.format());
+    let Ok(file) = File::open(path).map(BufReader::new) else {
+        return false;
+    };
+    match format {
+        Some(ImageFormat::Png) => {
+            PngDecoder::new(file).is_ok_and(|photo| photo.is_apng().unwrap_or(false))
+        }
+        Some(ImageFormat::WebP) => WebPDecoder::new(file).is_ok_and(|photo| photo.has_animation()),
+        _ => false,
+    }
 }
 
 /// Many phones save more colors than a normal screen has. Shown as they are, those photos look dull.
@@ -134,7 +173,7 @@ fn split(image: DynamicImage, tile: usize) -> Decoded {
     }
     Decoded {
         size,
-        see_through: channels == 4 && bytes.chunks_exact(4).any(|pixel| pixel[3] < 255),
+        see_through: channels == 4 && bytes.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255),
         tiles,
     }
 }
