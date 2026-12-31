@@ -11,6 +11,7 @@ mod panel;
 mod photo;
 mod player;
 mod probe;
+mod quick;
 mod save;
 mod settings;
 mod swipe;
@@ -407,6 +408,10 @@ impl Eyesight {
         let film = playing.filter(|state| !state.still);
 
         for event in events {
+            // What Ctrl+C arrives as.
+            if event == Event::Copy {
+                self.copy_picture(playing);
+            }
             let Event::Key {
                 key,
                 pressed: true,
@@ -418,8 +423,10 @@ impl Eyesight {
                 continue;
             };
             if modifiers.command {
-                if key == Key::O && !repeat {
-                    self.pick();
+                match key {
+                    Key::O if !repeat => self.pick(),
+                    Key::S if !repeat => self.save_as(playing),
+                    _ => {}
                 }
                 continue;
             }
@@ -504,7 +511,7 @@ impl Eyesight {
         }
     }
 
-    fn mouse(&mut self, ui: &egui::Ui, video: bool, whole: f32) {
+    fn mouse(&mut self, ui: &egui::Ui, video: bool, whole: f32) -> egui::Response {
         let ctx = ui.ctx();
         let window = self.stage(ctx);
         let response = ui.interact(
@@ -540,6 +547,7 @@ impl Eyesight {
             let at = (pointer - window.center()) * points;
             self.view.zoom_to(self.view.zoom(whole) * factor, at, whole);
         }
+        response
     }
 
     fn remember_window(&mut self, ctx: &egui::Context) {
@@ -698,7 +706,8 @@ impl eframe::App for Eyesight {
         self.fit_window(&ctx, size, enlarge);
         self.keys(&ctx, playing.as_ref(), whole);
         // A GIF counts as a picture here, like in the other controls.
-        self.mouse(ui, enlarge, whole);
+        let response = self.mouse(ui, enlarge, whole);
+        self.picture_menu(&response, playing.as_ref());
         if let Some(size) = size {
             self.view.settle(size, window, whole);
             if playing.is_some() && self.loading.is_none() {

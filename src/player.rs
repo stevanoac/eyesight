@@ -75,7 +75,7 @@ enum Message {
     Load(String),
     Stop,
     Command(Vec<String>),
-    SavePicture(PathBuf, Box<dyn FnOnce(bool) + Send>),
+    SavePicture(PathBuf, Box<dyn FnOnce(bool, u8) + Send>),
 }
 
 pub struct Player {
@@ -169,7 +169,11 @@ impl Player {
                                     &["screenshot-to-file", &path.to_string_lossy(), "video"],
                                 );
                             }
-                            done(colors.as_deref() == Some("display-p3"));
+                            // Phones store upright videos on their side. mpv leaves that to us here.
+                            let degrees: Option<i64> =
+                                get(mpv, "current-tracks/video/demux-rotation");
+                            let turns = degrees.unwrap_or(0).rem_euclid(360) / 90;
+                            done(colors.as_deref() == Some("display-p3"), turns as u8);
                         }
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
@@ -208,8 +212,9 @@ impl Player {
     }
 
     /// Writes the picture on screen to a file. `done` runs on mpv's thread, also when that failed.
-    /// The pixels as they are in the file. `done` hears whether they are in the wide colors of phones.
-    pub fn save_picture(&self, path: PathBuf, done: impl FnOnce(bool) + Send + 'static) {
+    /// The pixels as they are in the file. `done` hears whether they are in the wide colors of phones, and how
+    /// often they have to be turned to be the right way up.
+    pub fn save_picture(&self, path: PathBuf, done: impl FnOnce(bool, u8) + Send + 'static) {
         let _ = self
             .messages
             .send(Message::SavePicture(path, Box::new(done)));

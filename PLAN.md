@@ -154,6 +154,8 @@ The bar turns into editing tools (E). Nothing touches the file until it is saved
 - Photos with 16 bits per color are saved with 8 when something is added to them. Text taller than 600 pixels is a little soft.
 - Tested with simulated mouse messages, not a real mouse or a pen tablet.
 
+**Added 30 December 2026: a menu for right-clicks**, with Copy image, Save as, Send to Swipe, Edit, Turn, Show in folder and Delete. HDR photos can't be copied or saved as another type.
+
 Editing videos was step 5. It was dropped on 29 December 2026: Eyesight stays a viewer, and it would need a video encoder.
 
 ## Send to Swipe

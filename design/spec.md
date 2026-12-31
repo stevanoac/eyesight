@@ -143,6 +143,7 @@ The window is at least 384 x 360.
 - Enter in a field presses the main button, but never Replace, which has to be pressed itself.
 - When a panel or menu closes, focus goes back to where it was.
 - Something that just changed, like the volume, is confirmed for 1.5 seconds. A message is shown for 5.
+- A right-click on the picture opens a menu there with what can be done to the file. Not while editing, because the right button moves the photo then.
 - Delete is the last item of a menu, on its own.
 - Menus say what happens, with the shortcut on the right. "…" means there is another step.
 - An error says what went wrong and what to do, and what was typed stays.

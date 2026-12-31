@@ -356,8 +356,8 @@ impl Eyesight {
             let name = format!("eyesight-{}-{number}.png", std::process::id());
             let stand_in = std::env::temp_dir().join(name);
             let post = self.post.clone();
-            player.save_picture(stand_in.clone(), move |wide| {
-                let photo = save::add_profile(&stand_in, &path, wide)
+            player.save_picture(stand_in.clone(), move |wide, turns| {
+                let photo = save::complete(&stand_in, &path, wide, turns)
                     .and_then(|()| photo::decode(&stand_in))
                     .ok();
                 post.send(Mail::StandIn(number, photo, stand_in));

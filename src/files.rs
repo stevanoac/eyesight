@@ -3,16 +3,17 @@
 use std::{
     cmp::Ordering,
     fs,
-    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt},
+    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
+    process::Command,
     ptr, thread,
     time::Duration,
 };
 
 use windows_sys::Win32::UI::{
     Controls::Dialogs::{
-        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
-        OPENFILENAMEW,
+        GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY,
+        OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     },
     Shell::{
         FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW,
@@ -109,6 +110,46 @@ pub fn pick(owner: isize) -> Option<PathBuf> {
     }
     let end = path.iter().position(|unit| *unit == 0)?;
     Some(String::from_utf16(&path[..end]).ok()?.into())
+}
+
+/// Shows the Windows "Save as" window, which asks before replacing a file, and waits for it.
+/// The first type is the one the file has.
+pub fn pick_copy(owner: isize, original: &Path, types: &[&str]) -> Option<PathBuf> {
+    let filter: String = types
+        .iter()
+        .map(|kind| format!("{}\0*.{kind}\0", kind.to_uppercase()))
+        .collect();
+    let filter: Vec<u16> = format!("{filter}\0").encode_utf16().collect();
+    let folder = wide(original.parent()?);
+    let extension = wide(Path::new(types.first()?));
+    let mut path = wide(Path::new(original.file_name()?));
+    path.resize(32_768, 0);
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner as _,
+        lpstrFilter: filter.as_ptr(),
+        lpstrFile: path.as_mut_ptr(),
+        nMaxFile: path.len() as u32,
+        lpstrInitialDir: folder.as_ptr(),
+        lpstrDefExt: extension.as_ptr(),
+        Flags: OFN_EXPLORER
+            | OFN_HIDEREADONLY
+            | OFN_NOCHANGEDIR
+            | OFN_OVERWRITEPROMPT
+            | OFN_PATHMUSTEXIST,
+        ..Default::default()
+    };
+    if unsafe { GetSaveFileNameW(&mut dialog) } == 0 {
+        return None;
+    }
+    let end = path.iter().position(|unit| *unit == 0)?;
+    Some(String::from_utf16(&path[..end]).ok()?.into())
+}
+
+/// Opens the folder of a file in Explorer, with the file selected.
+pub fn show_in_folder(path: &Path) {
+    let select = format!("/select,\"{}\"", path.display());
+    let _ = Command::new("explorer").raw_arg(select).spawn();
 }
 
 /// Moves a file to the Recycle Bin. Windows asks first if it can only delete the file for good.

@@ -2,14 +2,14 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, BufReader, Cursor, Write},
+    io::{self, BufReader, Cursor, Read as _, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use eframe::egui::{Rect, Vec2, vec2};
 use image::{
-    DynamicImage, ImageEncoder, ImageFormat, ImageResult,
+    DynamicImage, ImageEncoder, ImageFormat, ImageResult, RgbImage,
     codecs::{
         bmp::BmpEncoder, jpeg::JpegEncoder, png::PngEncoder, tiff::TiffEncoder, webp::WebPEncoder,
     },
@@ -56,12 +56,7 @@ pub fn save(job: &Job) -> Result<PathBuf, String> {
         return Err("the photo has changed since you opened it".into());
     }
     let image = marks::apply(read.image, &job.marks, read.profile.as_deref());
-    let image = match job.turns {
-        1 => image.rotate90(),
-        2 => image.rotate180(),
-        3 => image.rotate270(),
-        _ => image,
-    };
+    let image = turn(image, job.turns);
     let crop = job.crop;
     let [x, y, width, height] =
         [crop.left(), crop.top(), crop.width(), crop.height()].map(|side| side.round() as u32);
@@ -86,21 +81,93 @@ pub fn save(job: &Job) -> Result<PathBuf, String> {
     written.map_err(|error| error.to_string())
 }
 
+pub fn turn(image: DynamicImage, turns: u8) -> DynamicImage {
+    match turns {
+        1 => image.rotate90(),
+        2 => image.rotate180(),
+        3 => image.rotate270(),
+        _ => image,
+    }
+}
+
+/// For what can't hold see-through parts.
+pub fn on_white(image: DynamicImage) -> DynamicImage {
+    if !image.color().has_alpha() {
+        return image;
+    }
+    let image = image.into_rgba8();
+    RgbImage::from_fn(image.width(), image.height(), |x, y| {
+        let [r, g, b, a] = image[(x, y)].0.map(u32::from);
+        image::Rgb([r, g, b].map(|part| ((part * a + 255 * (255 - a)) / 255) as u8))
+    })
+    .into()
+}
+
+/// The same file under another name, or a photo as JPG or PNG when `to` ends like that.
+/// It is only written anew when it has to be, because that costs a JPG some quality.
+pub fn save_as(
+    original: &Path,
+    stand_in: Option<&Path>,
+    turns: u8,
+    to: &Path,
+) -> Result<(), String> {
+    let type_of = |path: &Path| ImageFormat::from_path(path).ok();
+    let own = original.extension().unwrap_or_default().to_string_lossy();
+    let same_type = files::has_type(to, &[&own])
+        || type_of(original).is_some_and(|format| type_of(to) == Some(format));
+    let turned =
+        turns != 0 && stand_in.is_none() && can_overwrite(original) && !photo::moves(original);
+    if same_type && !turned {
+        // Copying a file over itself could empty it.
+        let real = |path| fs::canonicalize(path).ok();
+        if real(to).is_some_and(|to| real(original) == Some(to)) {
+            return Ok(());
+        }
+        let copied = fs::copy(original, to);
+        return copied.map(drop).map_err(|error| error.to_string());
+    }
+    let wanted = match type_of(to) {
+        _ if same_type => None,
+        Some(format @ (ImageFormat::Jpeg | ImageFormat::Png)) => Some(format),
+        _ => return Err("only the same type, JPG and PNG are possible".into()),
+    };
+    let read = photo::read(stand_in.unwrap_or(original)).map_err(|error| error.to_string())?;
+    let format = wanted.or(read.format).unwrap_or(ImageFormat::Jpeg);
+    let mut image = turn(read.image, turns);
+    if format == ImageFormat::Jpeg {
+        image = on_white(image);
+    }
+    let details = match stand_in {
+        Some(_) => heic_details(original),
+        None => read.details,
+    };
+    encode(&image, format, read.profile, details)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| overwrite(to, &bytes).map_err(|error| error.to_string()))
+}
+
 fn heic_details(path: &Path) -> Option<Vec<u8>> {
     let mut file = BufReader::new(File::open(path).ok()?);
     let details = exif::Reader::new().read_from_container(&mut file).ok()?;
     Some(details.buf().to_vec())
 }
 
-/// mpv writes pixels without the color profile of the photo, which would make wide colors dull.
-pub fn add_profile(stand_in: &Path, original: &Path, wide: bool) -> ImageResult<()> {
-    let embedded = heic_profile(&fs::read(original)?);
+/// mpv writes pixels without the color profile of the photo, which would make wide colors dull, and
+/// not always the right way up.
+pub fn complete(stand_in: &Path, original: &Path, wide: bool, turns: u8) -> ImageResult<()> {
+    // It is near the start of a photo, and this can also be a frame of a very large video.
+    let mut start = Vec::new();
+    File::open(original)?
+        .take(16 << 20)
+        .read_to_end(&mut start)?;
+    let embedded = heic_profile(&start);
     let phone = || ColorProfile::new_display_p3().encode().ok();
-    let Some(profile) = embedded.or_else(|| wide.then(phone)?) else {
+    let profile = embedded.or_else(|| wide.then(phone)?);
+    if profile.is_none() && turns == 0 {
         return Ok(());
-    };
-    let image = photo::read(stand_in)?.image;
-    let bytes = encode(&image, ImageFormat::Png, Some(profile), None)?;
+    }
+    let image = turn(photo::read(stand_in)?.image, turns);
+    let bytes = encode(&image, ImageFormat::Png, profile, None)?;
     Ok(fs::write(stand_in, bytes)?)
 }
 
@@ -280,7 +347,7 @@ fn fill(mut file: File, path: &Path, bytes: &[u8]) -> io::Result<()> {
 mod tests {
     use super::*;
     use eframe::egui::{Pos2, pos2};
-    use image::{ImageReader, RgbImage};
+    use image::{ImageReader, Rgba, RgbaImage};
 
     /// Details with an orientation, a maker's note and a preview.
     fn details() -> Vec<u8> {
@@ -372,6 +439,46 @@ mod tests {
 
         // The file is not what is on screen any more.
         assert!(save(&job).is_err());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn saves_as_another_type() {
+        let folder = folder("as");
+        let original = folder.join("a.png");
+        // Half see-through black on the left, white on the right.
+        let photo = RgbaImage::from_fn(20, 10, |x, _| {
+            Rgba(if x < 10 { [0, 0, 0, 128] } else { [255; 4] })
+        });
+        photo.save(&original).unwrap();
+        let bytes = fs::read(&original).unwrap();
+
+        // As it is: not a byte changes, also not over itself.
+        let copy = folder.join("b.PNG");
+        save_as(&original, None, 0, &copy).unwrap();
+        save_as(&original, None, 0, &original).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), bytes);
+        assert_eq!(fs::read(&original).unwrap(), bytes);
+
+        let jpg = folder.join("c.jpg");
+        save_as(&original, None, 1, &jpg).unwrap();
+        let read = photo::read(&jpg).unwrap();
+        assert_eq!(read.format, Some(ImageFormat::Jpeg));
+        assert_eq!((read.image.width(), read.image.height()), (10, 20));
+        assert!(read.image.to_rgb8()[(5, 3)][0].abs_diff(127) < 4);
+
+        save_as(&original, None, 1, &copy).unwrap();
+        let size = ImageReader::open(&copy).unwrap().into_dimensions();
+        assert_eq!(size.unwrap(), (10, 20));
+
+        // 16 bits per color don't fit in a JPG.
+        let deep = folder.join("d.png");
+        let sixteen = DynamicImage::from(photo).to_rgb16();
+        sixteen.save(&deep).unwrap();
+        save_as(&deep, None, 0, &jpg).unwrap();
+
+        assert!(save_as(&original, None, 0, &folder.join("a.mp4")).is_err());
+        assert_eq!(fs::read(&original).unwrap(), bytes);
         fs::remove_dir_all(folder).unwrap();
     }
 

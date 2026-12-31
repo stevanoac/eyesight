@@ -34,6 +34,13 @@ Swipe is a self-hosted library for images and videos. Open any file, choose Swip
 
 If Swipe already has the file, or an earlier version you sent from here, you choose between replacing it and saving a copy. Replacing needs a Swipe with `PUT /api/items/{id}/file`.
 
+## Right-click
+
+Right-click the picture to copy it, save it as another file, send it to Swipe, edit or turn it, show it in its folder, or delete it.
+
+- **Copy image** copies what is on screen, turned the way you see it. In a video or GIF, it copies the frame.
+- **Save as** can turn a photo into a JPG or PNG, also a HEIC or WebP. Without another type or a turn, the copy is exactly the same file. Videos and GIFs keep their type.
+
 ## Editing photos
 
 Press E, or the pencil in the bar, and pick a tool:
@@ -72,6 +79,8 @@ Saving makes a copy next to the original, such as `photo (edited).jpg`. Overwrit
 | E | Edit a photo |
 | Delete | Move the file to the Recycle Bin |
 | Ctrl+O | Open a file |
+| Ctrl+C | Copy the image |
+| Ctrl+S | Save as |
 
 While editing:
 

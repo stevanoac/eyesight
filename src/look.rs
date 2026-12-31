@@ -363,6 +363,17 @@ pub fn more_button(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     menu_button(ui, glyph(icon::MORE), "More", "", add);
 }
 
+/// Opens where the picture was clicked with the right button.
+pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) {
+    egui::Popup::context_menu(response).show(|ui| {
+        menu(ui, MENU);
+        add(ui);
+    });
+    // The keyboard doesn't go back to the picture, because Tab only stops at real controls.
+    let ctx = &response.ctx;
+    ctx.data_mut(|data| data.remove_temp::<bool>(picked_by_key()));
+}
+
 /// The look inside a menu.
 pub fn menu(ui: &mut Ui, width: f32) {
     ui.spacing_mut().button_padding = vec2(S12, 0.0);
