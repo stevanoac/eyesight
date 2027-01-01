@@ -123,3 +123,7 @@ Tab reaches every button in the bar. The title bar appears when the mouse is nea
 [PLAN.md](PLAN.md) has the design, the measurements and what was not tested. [design/spec.md](design/spec.md) has the look.
 
 Eyesight plays videos with [mpv](https://mpv.io) and draws with [egui](https://github.com/emilk/egui). The installer comes with the licenses of everything inside it.
+
+## License
+
+[MIT](LICENSE). mpv and the other parts keep their own licenses.

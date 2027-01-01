@@ -208,6 +208,6 @@ See the [design spec](design/spec.md). New screens, such as the editing tools, f
 
 ## Before it goes public
 
-- Choose a license. Nothing that ships forces one: Eyesight uses an LGPL build of mpv, and the Rust packages are MIT, Apache 2.0, LGPL and the like. `tools/make-notices.ps1` collects their licenses for the installer.
+- Done on 1 January 2027: the license is MIT. Nothing that ships forces another one: Eyesight uses an LGPL build of mpv, and the Rust packages are MIT, Apache 2.0, LGPL and the like. `tools/make-notices.ps1` collects their licenses for the installer.
 - Search the name "Eyesight" and the logo for trademarks. Subaru uses "EyeSight" for its driver-assist cameras.
 - Done on 1 January 2027: searched the whole git history for private details, and found none.
