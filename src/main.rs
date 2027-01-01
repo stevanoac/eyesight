@@ -389,6 +389,10 @@ impl Eyesight {
     }
 
     fn keys(&mut self, ctx: &egui::Context, playing: Option<&State>, whole: f32) {
+        // Also while typing, where it would delete a word. check_close still asks about unsaved work.
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, Key::W)) {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
         let popup = egui::Popup::is_any_open(ctx);
         if self.panel.is_some() && !self.is_sending() {
             // Everything else is typed into the panel. Escape closes an open menu first.

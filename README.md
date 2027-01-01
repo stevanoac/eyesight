@@ -101,6 +101,7 @@ Saving makes a copy next to the original, such as `photo (edited).jpg`. Overwrit
 | Ctrl+O | Open a file |
 | Ctrl+C | Copy the image |
 | Ctrl+S | Save as |
+| Ctrl+W | Close Eyesight. Asks first when a photo has unsaved edits |
 
 While editing:
 
