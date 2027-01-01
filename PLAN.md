@@ -188,7 +188,7 @@ A matching name alone does not count. Names like "image" or "screenshot" would m
 | Save a copy | The same, without `skip_duplicate` | Yes |
 | Name, folder, tags | `PATCH /api/items` | Yes |
 | New folder | `POST /api/folders` | Yes |
-| Replace the file of an item | `PUT /api/items/{id}/file?name=` | Written and tested, live after Swipe's next update |
+| Replace the file of an item | `PUT /api/items/{id}/file?name=` | Yes, since 1 January 2027 |
 
 Eyesight remembers a sent file by the random name Swipe gave it, so another Swipe can't be mixed up with this one.
 
@@ -208,6 +208,6 @@ See the [design spec](design/spec.md). New screens, such as the editing tools, f
 
 ## Before it goes public
 
-- Choose a license. mpv is GPL by default. LGPL builds exist, but the FFmpeg inside also counts. Check the exact files that ship.
+- Choose a license. Nothing that ships forces one: Eyesight uses an LGPL build of mpv, and the Rust packages are MIT, Apache 2.0, LGPL and the like. `tools/make-notices.ps1` collects their licenses for the installer.
 - Search the name "Eyesight" and the logo for trademarks. Subaru uses "EyeSight" for its driver-assist cameras.
-- Read through the whole git history for private details.
+- Done on 1 January 2027: searched the whole git history for private details, and found none.

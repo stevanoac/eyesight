@@ -10,6 +10,7 @@ Push-Location $root
 try {
     cargo build --release
     if ($LASTEXITCODE) { throw 'The build failed.' }
+    & "$PSScriptRoot\make-notices.ps1"
     & $inno /Qp installer\eyesight.iss
     if ($LASTEXITCODE) { throw 'The installer could not be made.' }
 } finally { Pop-Location }

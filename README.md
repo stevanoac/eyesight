@@ -7,7 +7,27 @@
 
 A fast viewer for images and videos on Windows, written in Rust. One app in place of VLC and Microsoft Photos.
 
-It opens photos and videos, steps through a folder, and crops and turns photos. [PLAN.md](PLAN.md) has the design and the order of work.
+![A photo of a mountain lake in Eyesight, with the controls at the bottom](design/screenshots/photo.jpg)
+
+- Opens photos, including HEIC, AVIF and WebP, and nearly every video
+- Takes the shape of the picture, and hides its controls until you move the mouse
+- Zooms photos and videos the same way, and steps through a folder with the arrow keys
+- Crops, turns, blurs, draws and writes on photos
+- Has no account, and only connects to the internet or your network to send a file to your own Swipe
+
+| Edit | Right-click | Video |
+|---|---|---|
+| ![Drawing and writing on a photo](design/screenshots/edit.jpg) | ![The right-click menu](design/screenshots/menu.jpg) | ![A video with its controls](design/screenshots/video.jpg) |
+
+## Install
+
+Download `Eyesight.setup.exe` from [Releases](https://github.com/stevanoac/eyesight/releases) and run it. It needs 64-bit Windows 10 or 11, and no administrator rights.
+
+The installer is not signed, so Windows may warn about an unknown publisher. Choose More info, then Run anyway.
+
+To make Eyesight the default, pick it in Windows Settings under Apps, Default apps.
+
+If NVIDIA's overlay greets Eyesight like a game, that is because Eyesight draws with OpenGL. Turn the message off in the overlay's settings (Alt+Z), under Notifications.
 
 ## Build
 
@@ -24,7 +44,7 @@ With [Inno Setup 6](https://jrsoftware.org/isdl.php), this makes `target\install
 powershell -ExecutionPolicy Bypass -File tools\make-installer.ps1
 ```
 
-It installs for the current user and adds Eyesight to "Open with". To make it the default, pick it in Windows Settings under Apps, Default apps.
+It installs for the current user and adds Eyesight to "Open with".
 
 Eyesight keeps its settings, and a list of the files sent to Swipe, in `%APPDATA%\Eyesight`.
 
@@ -97,3 +117,9 @@ While editing:
 | E | Stop editing |
 
 Tab reaches every button in the bar. The title bar appears when the mouse is near the top of the window.
+
+## How it is made
+
+[PLAN.md](PLAN.md) has the design, the measurements and what was not tested. [design/spec.md](design/spec.md) has the look.
+
+Eyesight plays videos with [mpv](https://mpv.io) and draws with [egui](https://github.com/emilk/egui). The installer comes with the licenses of everything inside it.
